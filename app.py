@@ -1008,6 +1008,26 @@ def get_pdf_session(session_id):
     return None
 
 
+def pdf_snapshot(session_id):
+    """Save a snapshot of the current PDF before an edit (for undo)."""
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return
+    history = s.setdefault("history", [])
+    history_dir = s.get("history_dir") or str(Path(s["path"]).parent / "history")
+    os.makedirs(history_dir, exist_ok=True)
+    snap_path = os.path.join(history_dir, f"snap_{len(history):04d}.pdf")
+    shutil.copy2(s["path"], snap_path)
+    history.append(snap_path)
+    # Keep max 30 snapshots to save disk space
+    if len(history) > 30:
+        old = history.pop(0)
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+
+
 # ─────────────────────────────────────────────
 # PDF Unlock
 # ─────────────────────────────────────────────
@@ -1627,7 +1647,14 @@ def pdf_edit_open():
     doc.save(str(work_path))
     doc.close()
 
-    pdf_sessions[session_id] = {"path": str(work_path), "original": str(save_path), "name": safe_name}
+    pdf_sessions[session_id] = {
+        "path": str(work_path),
+        "original": str(save_path),
+        "name": safe_name,
+        "history": [],       # stack of snapshot paths (for undo)
+        "history_dir": str(save_dir / "history"),
+    }
+    os.makedirs(str(save_dir / "history"), exist_ok=True)
 
     doc2 = fitz.open(str(work_path))
     page_count = doc2.page_count
@@ -1877,6 +1904,7 @@ def pdf_edit_replace():
         insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
         _insert_text_preserve_font(page, doc, insert_pt, new_text, font_name, font_size, color)
 
+    pdf_snapshot(session_id)
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
     return jsonify({"status": "ok", "action": "replaced" if new_text else "erased"})
@@ -1901,6 +1929,7 @@ def pdf_edit_erase():
     bg = _get_bg_color(page, rect)
     page.add_redact_annot(rect, fill=bg)
     page.apply_redactions()
+    pdf_snapshot(session_id)
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
     return jsonify({"status": "ok", "action": "erased"})
@@ -1969,9 +1998,37 @@ def pdf_edit_move():
     insert_pt = fitz.Point(new_x, new_y)
     _insert_text_preserve_font(page, doc, insert_pt, text_to_move, span_font, font_size, color)
 
+    pdf_snapshot(session_id)
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
     return jsonify({"status": "ok", "action": "moved", "text": text_to_move})
+
+
+@app.route("/api/pdf-edit/undo/<session_id>", methods=["POST"])
+def pdf_edit_undo(session_id):
+    """Restore the last snapshot (undo last edit)."""
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+    history = s.get("history", [])
+    if not history:
+        return jsonify({"error": "Nenhuma edição para desfazer"}), 400
+    snap_path = history.pop()
+    shutil.copy2(snap_path, s["path"])
+    try:
+        os.remove(snap_path)
+    except OSError:
+        pass
+    return jsonify({"status": "ok", "remaining": len(history)})
+
+
+@app.route("/api/pdf-edit/history/<session_id>")
+def pdf_edit_history(session_id):
+    """Return number of undo steps available."""
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"steps": 0})
+    return jsonify({"steps": len(s.get("history", []))})
 
 
 @app.route("/api/pdf-edit/download/<session_id>")
@@ -2056,6 +2113,7 @@ def pdf_edit_find_replace():
                                  color=color)
             total_replaced += 1
 
+    pdf_snapshot(session_id)
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
 
@@ -2121,6 +2179,7 @@ def pdf_edit_add_text():
                      fontname=font_name,
                      fontsize=font_size,
                      color=(r, g, b))
+    pdf_snapshot(session_id)
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
 

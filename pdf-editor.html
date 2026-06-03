@@ -152,6 +152,7 @@
     <button class="mode-tab" onclick="setMode('addtext')" id="tabAdd">➕ Adicionar</button>
     <button class="mode-tab" onclick="setMode('move')" id="tabMove">↕ Mover</button>
   </div>
+  <button class="btn btn-outline" id="btnUndo" onclick="doUndo()" disabled title="Desfazer última edição (Ctrl+Z)">↩ Desfazer <span id="undoCount" style="opacity:.6;font-size:11px;"></span></button>
   <button class="btn btn-blue" id="btnDL" onclick="downloadPdf()" disabled>⬇ Baixar PDF</button>
 </header>
 
@@ -528,6 +529,7 @@
       toast(`"${w.text}" → "${newText}"`);
       clearClickSel();
       loadPage(currentPage);
+      refreshUndoCount();
     } catch(e) { toast(e.message, true); }
   }
 
@@ -551,6 +553,7 @@
       toast(`"${w.text}" apagado`);
       clearClickSel();
       loadPage(currentPage);
+      refreshUndoCount();
     } catch(e) { toast(e.message, true); }
   }
 
@@ -607,6 +610,7 @@
         d.pages.forEach(p => delete pageCache[p]);
         findHits = [];
         loadPage(currentPage);
+        refreshUndoCount();
       }
       resEl.style.display = 'block';
     } catch(e) { resEl.textContent = '❌ ' + e.message; resEl.className='fr-result error'; resEl.style.display='block'; }
@@ -650,12 +654,56 @@
       delete pageCache[currentPage];
       toast(`Texto inserido!`);
       loadPage(currentPage);
+      refreshUndoCount();
     } catch(e) { toast(e.message, true); }
   }
 
   // ── Download ──
   function downloadPdf() {
     if (sessionId) window.location.href = `/api/pdf-edit/download/${sessionId}`;
+  }
+
+  // ── Undo ──
+  let undoSteps = 0;
+
+  function updateUndoBtn(steps) {
+    undoSteps = steps;
+    const btn = document.getElementById('btnUndo');
+    const count = document.getElementById('undoCount');
+    btn.disabled = steps === 0;
+    count.textContent = steps > 0 ? `(${steps})` : '';
+  }
+
+  async function refreshUndoCount() {
+    if (!sessionId) return;
+    try {
+      const r = await fetch(`/api/pdf-edit/history/${sessionId}`);
+      const d = await r.json();
+      updateUndoBtn(d.steps || 0);
+    } catch {}
+  }
+
+  async function doUndo() {
+    if (!sessionId || undoSteps === 0) return;
+    const btn = document.getElementById('btnUndo');
+    btn.disabled = true;
+    btn.textContent = '↩ Desfazendo...';
+    try {
+      const res = await fetch(`/api/pdf-edit/undo/${sessionId}`, { method: 'POST' });
+      const d = await res.json();
+      if (d.error) { toast(d.error, true); await refreshUndoCount(); return; }
+      // Clear all page cache and reload current page
+      pageCache = {};
+      modifiedSet = new Set();
+      updateUndoBtn(d.remaining);
+      btn.textContent = '↩ Desfazer';
+      toast('Edição desfeita!');
+      loadPage(currentPage);
+    } catch(e) {
+      toast(e.message, true);
+      await refreshUndoCount();
+    }
+    btn.textContent = '↩ Desfazer';
   }
 
   // ── Toast ──
@@ -754,6 +802,7 @@
       toast(`"${word.text}" movido!`);
       document.getElementById('moveWordInfo').style.display = 'none';
       loadPage(currentPage);
+      refreshUndoCount();
     } catch(err) {
       toast(err.message, true);
       document.getElementById('moveWordInfo').style.display = 'none';
@@ -762,11 +811,18 @@
 
   // ── Keyboard ──
   document.addEventListener('keydown', e => {
+    // Ctrl+Z / Cmd+Z — undo (works everywhere, even in inputs)
+    if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      e.preventDefault();
+      doUndo();
+      return;
+    }
     const tag = document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (e.key === 'Escape') { clearClickSel(); if (addModeActive) { addModeActive=false; updateAddModeUI(); document.getElementById('canvasArea').classList.remove('add-mode'); } }
     if (e.key === 'ArrowLeft') changePage(-1);
     if (e.key === 'ArrowRight') changePage(1);
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selectedWord) eraseWord();
   });
 </script>
 </body>
