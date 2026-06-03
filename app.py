@@ -1906,6 +1906,74 @@ def pdf_edit_erase():
     return jsonify({"status": "ok", "action": "erased"})
 
 
+@app.route("/api/pdf-edit/move", methods=["POST"])
+def pdf_edit_move():
+    """Move text from old_bbox to new position, preserving font/size/color."""
+    import fitz
+    data = request.json
+    session_id = data.get("session_id")
+    page_num = data.get("page", 0)
+    old_bbox = data.get("old_bbox")   # [x0,y0,x1,y1] PDF coords
+    new_x = data.get("new_x")         # new baseline-left x (PDF coord)
+    new_y = data.get("new_y")         # new baseline y (PDF coord)
+
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+
+    old_rect = fitz.Rect(old_bbox)
+
+    # 1. Read font info from old position
+    span_font = "Helvetica"
+    font_size = 10.0
+    color = (0, 0, 0)
+    text_to_move = ""
+    blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]
+    for block in blocks:
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                sr = fitz.Rect(span["bbox"])
+                if sr.intersects(old_rect):
+                    span_font = span.get("font", "Helvetica")
+                    font_size = span["size"]
+                    c = span["color"]
+                    color = (((c >> 16) & 0xFF) / 255.0,
+                             ((c >> 8) & 0xFF) / 255.0,
+                             (c & 0xFF) / 255.0)
+                    if not text_to_move:
+                        text_to_move = span["text"]
+
+    # Fallback: read from words if spans didn't give text
+    if not text_to_move:
+        for w in page.get_text("words"):
+            wr = fitz.Rect(w[:4])
+            if wr.intersects(old_rect):
+                text_to_move = w[4]
+                break
+
+    if not text_to_move:
+        doc.close()
+        return jsonify({"error": "Texto não encontrado na posição original"}), 400
+
+    # 2. Redact original position
+    bg = _get_bg_color(page, old_rect)
+    page.add_redact_annot(old_rect, fill=bg)
+    page.apply_redactions()
+
+    # 3. Insert at new position
+    insert_pt = fitz.Point(new_x, new_y)
+    _insert_text_preserve_font(page, doc, insert_pt, text_to_move, span_font, font_size, color)
+
+    doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
+    doc.close()
+    return jsonify({"status": "ok", "action": "moved", "text": text_to_move})
+
+
 @app.route("/api/pdf-edit/download/<session_id>")
 def pdf_edit_download(session_id):
     """Download the edited PDF."""

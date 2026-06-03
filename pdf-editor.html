@@ -108,6 +108,28 @@
   /* Add-text ghost marker */
   .add-marker { position: absolute; pointer-events: none; border-left: 2px solid var(--green); padding: 1px 4px; font-size: 10px; color: var(--green); background: rgba(0,184,148,0.12); border-radius: 0 4px 4px 0; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 
+  /* Move mode */
+  .canvas-area.move-mode .word-overlay { cursor: grab !important; }
+  .canvas-area.move-mode .word-overlay:hover { background: rgba(253,203,110,0.25) !important; border-color: var(--yellow) !important; }
+  .canvas-area.move-mode .word-overlay.dragging { opacity: .3; cursor: grabbing !important; }
+
+  /* Drag ghost: follows cursor */
+  #dragGhost {
+    position: fixed; pointer-events: none; z-index: 9999;
+    background: rgba(253,203,110,0.9); color: #1a1a2e;
+    padding: 3px 8px; border-radius: 6px; font-size: 13px; font-weight: 700;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    white-space: nowrap; display: none;
+    transform: translate(-50%, -120%);
+  }
+
+  /* Drop crosshair */
+  #dropCrosshair {
+    position: absolute; pointer-events: none; z-index: 100;
+    border-left: 2px dashed var(--yellow);
+    height: 16px; margin-left: -1px; display: none;
+  }
+
   /* Spinner */
   .spinner { width: 32px; height: 32px; border: 3px solid rgba(255,255,255,0.08); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; margin: 48px auto; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -128,6 +150,7 @@
     <button class="mode-tab active" onclick="setMode('click')" id="tabClick">👆 Clique</button>
     <button class="mode-tab" onclick="setMode('findreplace')" id="tabFR">🔍 Localizar</button>
     <button class="mode-tab" onclick="setMode('addtext')" id="tabAdd">➕ Adicionar</button>
+    <button class="mode-tab" onclick="setMode('move')" id="tabMove">↕ Mover</button>
   </div>
   <button class="btn btn-blue" id="btnDL" onclick="downloadPdf()" disabled>⬇ Baixar PDF</button>
 </header>
@@ -239,6 +262,23 @@
         </div>
       </div>
 
+      <!-- Panel: Move Text -->
+      <div class="panel" id="panelMove">
+        <div class="hint-box" id="moveHint" style="background:rgba(253,203,110,0.08); border:1.5px solid rgba(253,203,110,0.25); color:var(--yellow);">
+          ↕ <strong>Arraste</strong> qualquer palavra para reposicioná-la no PDF.<br><br>
+          Segure e arraste a palavra para onde quiser. Solte para confirmar.
+        </div>
+        <div id="moveWordInfo" style="display:none; margin-top:10px;">
+          <div class="word-card" style="border-color:rgba(253,203,110,0.3); background:rgba(253,203,110,0.08);">
+            <div class="wc-text" id="moveWcText" style="color:var(--yellow);"></div>
+            <div class="wc-meta" id="moveWcMeta"></div>
+          </div>
+          <div style="font-size:12px; color:var(--text2); line-height:1.7; margin-top:6px;">
+            Arrastando... solte onde quiser posicionar.
+          </div>
+        </div>
+      </div>
+
       <div class="sidebar-foot">
         <button class="btn btn-blue" onclick="downloadPdf()" disabled id="btnDL2">⬇ Baixar PDF Editado</button>
         <button class="btn btn-outline btn-sm" onclick="location.href='/'">← Abrir outro PDF</button>
@@ -253,6 +293,7 @@
 </div>
 
 <div id="toast"></div>
+<div id="dragGhost"></div>
 
 <script>
   let sessionId = null, pageCount = 0, currentPage = 0;
@@ -262,6 +303,9 @@
   let currentMode = 'click';
   let addModeActive = false;
   let findHits = [];    // current page hit rects for highlighting
+
+  // ── Drag state ──
+  let dragState = null; // { wordIdx, word, overlayEl, startX, startY, wrapEl }
 
   // ── Upload ──
   function handleDrop(e) {
@@ -301,19 +345,18 @@
   function setMode(mode) {
     currentMode = mode;
     document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
-    document.getElementById('tab' + mode.charAt(0).toUpperCase() + mode.slice(1).replace('replace','R').replace('findreplace','FR').replace('addtext','Add')).classList.add('active');
+    const tabMap = { click: 'tabClick', findreplace: 'tabFR', addtext: 'tabAdd', move: 'tabMove' };
+    document.getElementById(tabMap[mode])?.classList.add('active');
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
 
-    const panelMap = { click: 'panelClick', findreplace: 'panelFR', addtext: 'panelAdd' };
-    document.getElementById(panelMap[mode]).classList.add('active');
+    const panelMap = { click: 'panelClick', findreplace: 'panelFR', addtext: 'panelAdd', move: 'panelMove' };
+    document.getElementById(panelMap[mode])?.classList.add('active');
 
     const ca = document.getElementById('canvasArea');
-    if (mode === 'addtext' && addModeActive) {
-      ca.classList.add('add-mode');
-    } else {
-      ca.classList.remove('add-mode');
-      if (mode !== 'addtext') { addModeActive = false; updateAddModeUI(); }
-    }
+    ca.classList.remove('add-mode', 'move-mode');
+    if (mode === 'addtext' && addModeActive) ca.classList.add('add-mode');
+    if (mode === 'move') ca.classList.add('move-mode');
+    if (mode !== 'addtext') { addModeActive = false; updateAddModeUI(); }
     clearClickSel();
   }
 
@@ -389,6 +432,7 @@
       Object.assign(div.style, { left: w.x0+'px', top: w.y0+'px', width: (w.x1-w.x0)+'px', height: (w.y1-w.y0)+'px' });
       div.title = w.text;
       div.addEventListener('click', e => { e.stopPropagation(); onWordClick(i, w, wrap); });
+      div.addEventListener('mousedown', e => { if (currentMode === 'move') startDrag(e, i, w, div, wrap); });
       wrap.appendChild(div);
     });
 
@@ -621,6 +665,99 @@
     el.className = 'show' + (isErr ? ' err' : '');
     clearTimeout(el._t);
     el._t = setTimeout(() => el.className = '', 2800);
+  }
+
+  // ── Move / Drag ──
+  function startDrag(e, idx, w, overlayEl, wrapEl) {
+    e.preventDefault();
+    e.stopPropagation();
+
+    dragState = { idx, word: w, overlayEl, wrapEl };
+    overlayEl.classList.add('dragging');
+
+    // Show ghost
+    const ghost = document.getElementById('dragGhost');
+    ghost.textContent = w.text;
+    ghost.style.display = 'block';
+    ghost.style.left = e.clientX + 'px';
+    ghost.style.top  = e.clientY + 'px';
+
+    // Show sidebar info
+    document.getElementById('moveWordInfo').style.display = 'block';
+    document.getElementById('moveWcText').textContent = w.text;
+    document.getElementById('moveWcMeta').textContent = 'Arraste para a posição desejada';
+
+    document.addEventListener('mousemove', onDragMove);
+    document.addEventListener('mouseup', onDragEnd);
+  }
+
+  function onDragMove(e) {
+    if (!dragState) return;
+    const ghost = document.getElementById('dragGhost');
+    ghost.style.left = e.clientX + 'px';
+    ghost.style.top  = e.clientY + 'px';
+  }
+
+  async function onDragEnd(e) {
+    document.removeEventListener('mousemove', onDragMove);
+    document.removeEventListener('mouseup', onDragEnd);
+    if (!dragState) return;
+
+    const { idx, word, overlayEl, wrapEl } = dragState;
+    dragState = null;
+
+    // Hide ghost
+    document.getElementById('dragGhost').style.display = 'none';
+    overlayEl.classList.remove('dragging');
+
+    // Calculate drop position relative to PDF page (in canvas px)
+    const wrapRect = wrapEl.getBoundingClientRect();
+    const dropCanvasX = e.clientX - wrapRect.left;
+    const dropCanvasY = e.clientY - wrapRect.top;
+
+    // Check if dropped outside the page bounds
+    const pageW = parseFloat(wrapEl.style.width);
+    const pageH = parseFloat(wrapEl.style.height);
+    if (dropCanvasX < 0 || dropCanvasY < 0 || dropCanvasX > pageW || dropCanvasY > pageH) {
+      toast('Solte dentro da página.', true);
+      document.getElementById('moveWordInfo').style.display = 'none';
+      return;
+    }
+
+    // Convert canvas px → PDF coords (÷2 because we render at 2x)
+    const pdfX = dropCanvasX / 2;
+    const pdfY = dropCanvasY / 2;
+
+    // Old bbox in PDF coords
+    const oldBbox = [word.x0 / 2, word.y0 / 2, word.x1 / 2, word.y1 / 2];
+    const wordH = oldBbox[3] - oldBbox[1];
+
+    document.getElementById('moveWcMeta').textContent = 'Movendo...';
+
+    try {
+      const res = await fetch('/api/pdf-edit/move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          session_id: sessionId,
+          page: currentPage,
+          old_bbox: oldBbox,
+          new_x: pdfX,
+          new_y: pdfY + wordH  // baseline = bottom of original height
+        })
+      });
+      const d = await res.json();
+      if (d.error) { toast(d.error, true); document.getElementById('moveWordInfo').style.display = 'none'; return; }
+
+      modifiedSet.add(`${currentPage}_${idx}`);
+      delete pageCache[currentPage];
+      toast(`"${word.text}" movido!`);
+      document.getElementById('moveWordInfo').style.display = 'none';
+      loadPage(currentPage);
+    } catch(err) {
+      toast(err.message, true);
+      document.getElementById('moveWordInfo').style.display = 'none';
+    }
   }
 
   // ── Keyboard ──
