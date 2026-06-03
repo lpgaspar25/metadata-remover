@@ -6,291 +6,243 @@
 <title>Editor de PDF</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
   :root {
-    --bg: #0f0f1a;
-    --card: #1a1a2e;
-    --accent: #6c5ce7;
-    --blue: #74b9ff;
-    --green: #00b894;
-    --red: #e17055;
-    --text: #dfe6e9;
-    --text2: #8892a4;
+    --bg: #0f0f1a; --card: #1a1a2e; --accent: #6c5ce7;
+    --blue: #74b9ff; --green: #00b894; --red: #e17055;
+    --yellow: #fdcb6e; --text: #dfe6e9; --text2: #8892a4;
     --border: rgba(255,255,255,0.1);
   }
-
   body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; min-height: 100vh; }
 
-  header {
-    background: var(--card);
-    border-bottom: 1px solid var(--border);
-    padding: 14px 24px;
-    display: flex;
-    align-items: center;
-    gap: 16px;
-  }
-  header a { color: var(--text2); text-decoration: none; font-size: 13px; }
-  header a:hover { color: var(--text); }
-  header h1 { font-size: 16px; color: var(--blue); flex: 1; }
-
-  .btn {
-    padding: 8px 18px;
-    border: none;
-    border-radius: 8px;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-    transition: all .2s;
-  }
+  .btn { padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all .15s; }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
   .btn-primary { background: var(--accent); color: #fff; }
-  .btn-primary:hover { background: #7d6ef0; }
+  .btn-primary:hover:not(:disabled) { background: #7d6ef0; }
   .btn-blue { background: var(--blue); color: #1a1a2e; }
-  .btn-blue:hover { opacity: .85; }
+  .btn-blue:hover:not(:disabled) { opacity: .85; }
+  .btn-green { background: var(--green); color: #fff; }
+  .btn-green:hover:not(:disabled) { opacity: .85; }
   .btn-outline { background: transparent; color: var(--text); border: 1.5px solid var(--border); }
-  .btn-outline:hover { border-color: var(--text2); }
-  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-outline:hover:not(:disabled) { border-color: var(--text2); }
+  .btn-sm { padding: 5px 10px; font-size: 11px; }
 
-  /* ── Upload Area ── */
-  #uploadArea {
-    max-width: 640px;
-    margin: 60px auto;
-    text-align: center;
-    padding: 0 20px;
-  }
+  /* ── Header ── */
+  header { background: var(--card); border-bottom: 1px solid var(--border); padding: 10px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header a { color: var(--text2); text-decoration: none; font-size: 13px; white-space: nowrap; }
+  header a:hover { color: var(--text); }
+  header h1 { font-size: 15px; color: var(--blue); flex: 1; }
+
+  /* Mode tabs */
+  .mode-tabs { display: flex; gap: 4px; background: rgba(255,255,255,0.05); border-radius: 8px; padding: 3px; }
+  .mode-tab { padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--text2); transition: all .15s; border: none; background: transparent; }
+  .mode-tab.active { background: var(--accent); color: #fff; }
+
+  /* ── Upload ── */
+  #uploadArea { max-width: 600px; margin: 60px auto; padding: 0 20px; text-align: center; }
   #uploadArea h2 { font-size: 22px; margin-bottom: 8px; }
   #uploadArea p { color: var(--text2); font-size: 14px; margin-bottom: 28px; }
-
-  #dropZone {
-    border: 2px dashed rgba(116,185,255,0.4);
-    border-radius: 16px;
-    padding: 48px 32px;
-    cursor: pointer;
-    transition: all .2s;
-  }
+  #dropZone { border: 2px dashed rgba(116,185,255,0.4); border-radius: 16px; padding: 48px 32px; cursor: pointer; transition: all .2s; }
   #dropZone:hover, #dropZone.drag { border-color: var(--blue); background: rgba(116,185,255,0.05); }
-  #dropZone .icon { font-size: 48px; margin-bottom: 12px; }
-  #dropZone .label { font-size: 15px; color: var(--blue); font-weight: 600; }
-  #dropZone .sub { font-size: 12px; color: var(--text2); margin-top: 6px; }
+  #dropZone .dz-icon { font-size: 48px; margin-bottom: 12px; }
+  #dropZone .dz-label { font-size: 15px; color: var(--blue); font-weight: 600; }
+  #dropZone .dz-sub { font-size: 12px; color: var(--text2); margin-top: 6px; }
 
   /* ── Editor ── */
   #editorArea { display: none; height: calc(100vh - 57px); }
-
-  .editor-layout {
-    display: grid;
-    grid-template-columns: 260px 1fr;
-    height: 100%;
-  }
+  .editor-layout { display: grid; grid-template-columns: 280px 1fr; height: 100%; }
 
   /* Sidebar */
-  .sidebar {
-    background: var(--card);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-  }
-  .sidebar-header {
-    padding: 14px 16px;
-    border-bottom: 1px solid var(--border);
-  }
-  .sidebar-header .filename {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--blue);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-bottom: 6px;
-  }
-  .page-nav {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 10px;
-  }
-  .page-nav button { flex: 1; }
-  .page-nav span { color: var(--text2); font-size: 12px; white-space: nowrap; }
+  .sidebar { background: var(--card); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
+  .sidebar-top { padding: 12px 14px; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+  .filename { font-size: 12px; font-weight: 600; color: var(--blue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 4px; }
+  .page-nav { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+  .page-nav button { padding: 4px 8px; font-size: 12px; }
+  .page-nav span { color: var(--text2); font-size: 12px; flex: 1; text-align: center; }
 
-  /* Word inspector panel */
-  .inspector {
-    padding: 14px 16px;
-    flex: 1;
-    overflow-y: auto;
-  }
-  .inspector h3 { font-size: 12px; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 12px; }
+  /* Panel switching */
+  .panel { flex: 1; overflow-y: auto; padding: 14px; display: none; }
+  .panel.active { display: block; }
 
-  .word-selected {
-    background: rgba(116,185,255,0.08);
-    border: 1.5px solid rgba(116,185,255,0.3);
-    border-radius: 10px;
-    padding: 12px;
-    margin-bottom: 12px;
-  }
-  .word-selected .original { font-size: 18px; font-weight: 700; color: var(--blue); margin-bottom: 6px; word-break: break-all; }
-  .word-selected .meta { font-size: 11px; color: var(--text2); line-height: 1.8; }
+  .hint-box { font-size: 12px; color: var(--text2); line-height: 1.7; padding: 10px 12px; background: rgba(255,255,255,0.04); border-radius: 8px; }
 
-  .edit-form { display: flex; flex-direction: column; gap: 10px; }
-  .edit-form label { font-size: 11px; color: var(--text2); margin-bottom: 2px; display: block; }
-  .edit-form input[type="text"] {
-    width: 100%;
-    padding: 9px 12px;
-    background: rgba(255,255,255,0.06);
-    border: 1.5px solid var(--border);
-    border-radius: 8px;
-    color: var(--text);
-    font-size: 14px;
-    outline: none;
-    transition: border-color .2s;
-  }
-  .edit-form input:focus { border-color: var(--blue); }
+  /* Click-to-edit panel */
+  .word-card { background: rgba(116,185,255,0.08); border: 1.5px solid rgba(116,185,255,0.25); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  .word-card .wc-text { font-size: 18px; font-weight: 700; color: var(--blue); margin-bottom: 4px; word-break: break-all; }
+  .word-card .wc-meta { font-size: 11px; color: var(--text2); }
 
-  .hint { font-size: 11px; color: var(--text2); line-height: 1.6; padding: 10px 12px; background: rgba(255,255,255,0.04); border-radius: 8px; }
+  /* Find & Replace panel */
+  .fr-row { margin-bottom: 12px; }
+  .fr-row label { font-size: 11px; color: var(--text2); display: block; margin-bottom: 4px; }
+  .fr-row input { width: 100%; padding: 9px 12px; background: rgba(255,255,255,0.06); border: 1.5px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; outline: none; transition: border-color .2s; }
+  .fr-row input:focus { border-color: var(--blue); }
+  .fr-result { font-size: 12px; color: var(--green); padding: 8px 10px; background: rgba(0,184,148,0.08); border-radius: 6px; display: none; margin-bottom: 10px; }
+  .fr-result.error { color: var(--red); background: rgba(225,112,85,0.08); }
 
-  .sidebar-actions {
-    padding: 14px 16px;
-    border-top: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
+  /* Add Text panel */
+  .at-row { margin-bottom: 10px; }
+  .at-row label { font-size: 11px; color: var(--text2); display: block; margin-bottom: 4px; }
+  .at-row input[type="text"], .at-row textarea { width: 100%; padding: 9px 12px; background: rgba(255,255,255,0.06); border: 1.5px solid var(--border); border-radius: 8px; color: var(--text); font-size: 13px; outline: none; resize: vertical; }
+  .at-row input:focus, .at-row textarea:focus { border-color: var(--green); }
+  .at-controls { display: flex; gap: 8px; align-items: center; }
+  .at-controls input[type="number"] { width: 64px; padding: 7px 10px; background: rgba(255,255,255,0.06); border: 1.5px solid var(--border); border-radius: 8px; color: var(--text); font-size: 12px; outline: none; }
+  .at-controls input[type="color"] { width: 36px; height: 32px; padding: 2px; background: transparent; border: 1.5px solid var(--border); border-radius: 6px; cursor: pointer; }
 
-  /* Canvas area */
-  .canvas-area {
-    flex: 1;
-    overflow: auto;
-    background: #111;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 24px;
-    gap: 24px;
-    position: relative;
-  }
+  .add-mode-hint { background: rgba(0,184,148,0.1); border: 1.5px solid rgba(0,184,148,0.3); border-radius: 8px; padding: 10px 12px; font-size: 12px; color: var(--green); margin-bottom: 12px; display: none; }
 
-  .page-container {
-    position: relative;
-    display: inline-block;
-    box-shadow: 0 4px 32px rgba(0,0,0,0.5);
-    cursor: crosshair;
-  }
-  .page-container img { display: block; max-width: 100%; }
+  /* Sidebar footer */
+  .sidebar-foot { padding: 12px 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; }
 
-  /* Word highlight overlays */
-  .word-overlay {
-    position: absolute;
-    cursor: pointer;
-    border-radius: 2px;
-    border: 1.5px solid transparent;
-    transition: all .1s;
-  }
-  .word-overlay:hover { background: rgba(116,185,255,0.18) !important; border-color: rgba(116,185,255,0.6) !important; }
-  .word-overlay.selected { background: rgba(108,92,231,0.25) !important; border-color: var(--accent) !important; }
-  .word-overlay.modified { background: rgba(0,184,148,0.15) !important; border-color: rgba(0,184,148,0.5) !important; }
+  /* Canvas */
+  .canvas-area { overflow: auto; background: #111; display: flex; flex-direction: column; align-items: center; padding: 24px; gap: 24px; }
+  .canvas-area.add-mode { cursor: crosshair !important; }
+  .page-container { position: relative; display: inline-block; box-shadow: 0 4px 32px rgba(0,0,0,0.5); }
+  .page-container img { display: block; }
 
-  /* Loading spinner */
-  .spinner {
-    width: 32px; height: 32px;
-    border: 3px solid rgba(255,255,255,0.1);
-    border-top-color: var(--blue);
-    border-radius: 50%;
-    animation: spin .7s linear infinite;
-    margin: 40px auto;
-  }
+  /* Word overlays */
+  .word-overlay { position: absolute; cursor: pointer; border-radius: 2px; border: 1.5px solid transparent; transition: background .1s, border-color .1s; }
+  .word-overlay:hover { background: rgba(116,185,255,0.18) !important; border-color: rgba(116,185,255,0.5) !important; }
+  .word-overlay.selected { background: rgba(108,92,231,0.3) !important; border-color: var(--accent) !important; }
+  .word-overlay.modified { background: rgba(0,184,148,0.15) !important; border-color: rgba(0,184,148,0.45) !important; }
+  .word-overlay.hit { background: rgba(253,203,110,0.2) !important; border-color: rgba(253,203,110,0.6) !important; }
+
+  /* Add-text ghost marker */
+  .add-marker { position: absolute; pointer-events: none; border-left: 2px solid var(--green); padding: 1px 4px; font-size: 10px; color: var(--green); background: rgba(0,184,148,0.12); border-radius: 0 4px 4px 0; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Spinner */
+  .spinner { width: 32px; height: 32px; border: 3px solid rgba(255,255,255,0.08); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; margin: 48px auto; }
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* Toast */
-  #toast {
-    position: fixed;
-    bottom: 24px;
-    right: 24px;
-    background: var(--card);
-    border: 1.5px solid var(--green);
-    color: var(--text);
-    padding: 10px 18px;
-    border-radius: 10px;
-    font-size: 13px;
-    opacity: 0;
-    transform: translateY(10px);
-    transition: all .3s;
-    pointer-events: none;
-    z-index: 1000;
-  }
+  #toast { position: fixed; bottom: 20px; right: 20px; background: var(--card); border: 1.5px solid var(--green); color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; transform: translateY(8px); transition: all .25s; pointer-events: none; z-index: 1000; }
   #toast.show { opacity: 1; transform: translateY(0); }
-  #toast.error { border-color: var(--red); }
-
-  @media (max-width: 640px) {
-    .editor-layout { grid-template-columns: 1fr; }
-    .sidebar { display: none; }
-  }
+  #toast.err { border-color: var(--red); }
 </style>
 </head>
 <body>
 
+<!-- Header -->
 <header>
   <a href="/">← Voltar</a>
   <h1>✏️ Editor de PDF</h1>
-  <button class="btn btn-blue" id="btnDownload" onclick="downloadPdf()" disabled>⬇ Baixar PDF Editado</button>
+  <div class="mode-tabs">
+    <button class="mode-tab active" onclick="setMode('click')" id="tabClick">👆 Clique</button>
+    <button class="mode-tab" onclick="setMode('findreplace')" id="tabFR">🔍 Localizar</button>
+    <button class="mode-tab" onclick="setMode('addtext')" id="tabAdd">➕ Adicionar</button>
+  </div>
+  <button class="btn btn-blue" id="btnDL" onclick="downloadPdf()" disabled>⬇ Baixar PDF</button>
 </header>
 
 <!-- Upload -->
 <div id="uploadArea">
-  <h2>✏️ Editar PDF</h2>
-  <p>Clique em qualquer palavra para editar — mantém a fonte, tamanho e cor originais.</p>
-  <div id="dropZone" onclick="document.getElementById('pdfInput').click()"
+  <h2>✏️ Editor de PDF</h2>
+  <p>Edite qualquer texto — mantém fonte, tamanho e cor. Use Localizar & Substituir para trocar nomes em todo o documento.</p>
+  <div id="dropZone"
+       onclick="document.getElementById('pdfInput').click()"
        ondragover="event.preventDefault(); this.classList.add('drag')"
        ondragleave="this.classList.remove('drag')"
        ondrop="handleDrop(event)">
-    <div class="icon">📄</div>
-    <div class="label">Clique ou arraste o PDF aqui</div>
-    <div class="sub">JPG, PNG, WebP, TIFF — qualquer PDF</div>
+    <div class="dz-icon">📄</div>
+    <div class="dz-label">Clique ou arraste o PDF aqui</div>
+    <div class="dz-sub">Qualquer PDF — com ou sem senha</div>
   </div>
   <input type="file" id="pdfInput" accept=".pdf" style="display:none" onchange="openPdf(this.files[0])">
-  <div style="margin-top:16px; display:flex; gap:10px; align-items:center; justify-content:center;">
-    <input type="password" id="pdfPasswordInput" placeholder="Senha (se protegido)" style="padding:9px 14px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.1); border-radius:8px; color:#fff; font-size:13px; outline:none; width:220px;">
+  <div style="margin-top:14px;">
+    <input type="password" id="pdfPass" placeholder="Senha (deixe vazio se não tiver)" style="padding:9px 14px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.1); border-radius:8px; color:#fff; font-size:13px; outline:none; width:240px;">
   </div>
-  <div id="uploadError" style="color:#e17055; font-size:13px; margin-top:12px; display:none;"></div>
+  <div id="uploadErr" style="color:var(--red); font-size:13px; margin-top:10px;"></div>
 </div>
 
 <!-- Editor -->
 <div id="editorArea">
   <div class="editor-layout">
+
     <!-- Sidebar -->
     <div class="sidebar">
-      <div class="sidebar-header">
-        <div class="filename" id="sideFilename"></div>
+      <div class="sidebar-top">
+        <div class="filename" id="sideFile">—</div>
         <div style="font-size:11px; color:var(--text2);" id="sideInfo"></div>
         <div class="page-nav">
-          <button class="btn btn-outline" style="padding:5px;" onclick="changePage(-1)">◀</button>
-          <span id="pageLabel">Pág 1 / 1</span>
-          <button class="btn btn-outline" style="padding:5px;" onclick="changePage(1)">▶</button>
+          <button class="btn btn-outline" onclick="changePage(-1)">◀</button>
+          <span id="pageLabel">1 / 1</span>
+          <button class="btn btn-outline" onclick="changePage(1)">▶</button>
         </div>
       </div>
-      <div class="inspector">
-        <div id="noSelection" class="hint">👆 Clique em qualquer palavra no PDF para editar.</div>
-        <div id="wordPanel" style="display:none;">
-          <div class="word-selected">
-            <div class="original" id="wordOriginal"></div>
-            <div class="meta" id="wordMeta"></div>
+
+      <!-- Panel: Click to edit -->
+      <div class="panel active" id="panelClick">
+        <div class="hint-box" id="clickHint">👆 Clique em qualquer palavra no PDF para editar.</div>
+        <div id="clickWordPanel" style="display:none;">
+          <div class="word-card">
+            <div class="wc-text" id="wcText"></div>
+            <div class="wc-meta" id="wcMeta"></div>
           </div>
-          <div class="edit-form">
-            <div>
-              <label>Novo texto</label>
-              <input type="text" id="newTextInput" placeholder="Digite o substituto..." onkeydown="if(event.key==='Enter') applyEdit()">
-            </div>
-            <button class="btn btn-primary" onclick="applyEdit()">✓ Aplicar</button>
-            <button class="btn btn-outline" style="font-size:12px;" onclick="clearSelection()">Cancelar</button>
+          <div style="margin-bottom:8px;">
+            <label style="font-size:11px; color:var(--text2); display:block; margin-bottom:4px;">Substituir por</label>
+            <input type="text" id="clickNewText" style="width:100%; padding:9px 12px; background:rgba(255,255,255,0.06); border:1.5px solid var(--border); border-radius:8px; color:var(--text); font-size:14px; outline:none;" onkeydown="if(event.key==='Enter') applyClickEdit()" placeholder="Novo texto...">
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-primary" style="flex:1;" onclick="applyClickEdit()">✓ Aplicar</button>
+            <button class="btn btn-outline" onclick="clearClickSel()">✕</button>
           </div>
         </div>
       </div>
-      <div class="sidebar-actions">
-        <button class="btn btn-blue" onclick="downloadPdf()" id="btnDownload2" disabled>⬇ Baixar PDF Editado</button>
-        <button class="btn btn-outline" style="font-size:12px;" onclick="location.href='/'">← Abrir outro PDF</button>
+
+      <!-- Panel: Find & Replace -->
+      <div class="panel" id="panelFR">
+        <div class="fr-row">
+          <label>Localizar (exato)</label>
+          <input type="text" id="frFind" placeholder="Ex: fernanda gaspar" oninput="highlightFind()">
+        </div>
+        <div class="fr-row">
+          <label>Substituir por</label>
+          <input type="text" id="frReplace" placeholder="Ex: lucas gaspar pereira" onkeydown="if(event.key==='Enter') doFindReplace()">
+        </div>
+        <div style="display:flex; gap:8px; margin-bottom:12px;">
+          <label style="font-size:11px; color:var(--text2); display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" id="frAllPages" checked> Todo o documento
+          </label>
+        </div>
+        <div id="frResult" class="fr-result"></div>
+        <button class="btn btn-primary" style="width:100%;" onclick="doFindReplace()">🔍 Localizar e Substituir</button>
+        <div style="margin-top:10px; font-size:11px; color:var(--text2); line-height:1.7;">
+          Substitui <strong>todas</strong> as ocorrências no documento.<br>
+          Palavras encontradas ficam marcadas em <span style="color:var(--yellow);">amarelo</span>.
+        </div>
+      </div>
+
+      <!-- Panel: Add Text -->
+      <div class="panel" id="panelAdd">
+        <div class="add-mode-hint" id="addModeHint">✅ Modo adicionar ativo — clique em qualquer lugar do PDF para inserir o texto.</div>
+        <div class="at-row">
+          <label>Texto a inserir</label>
+          <textarea id="atText" rows="3" placeholder="Ex: Aprovado em 01/01/2025" style="width:100%; padding:9px 12px; background:rgba(255,255,255,0.06); border:1.5px solid var(--border); border-radius:8px; color:var(--text); font-size:13px; outline:none; resize:vertical;"></textarea>
+        </div>
+        <div class="at-row">
+          <label>Configurações</label>
+          <div class="at-controls">
+            <input type="number" id="atSize" value="10" min="6" max="72" title="Tamanho da fonte">
+            <label style="font-size:11px; color:var(--text2);">pt</label>
+            <input type="color" id="atColor" value="#000000" title="Cor">
+            <label style="font-size:11px; display:flex; align-items:center; gap:4px; color:var(--text2); cursor:pointer;">
+              <input type="checkbox" id="atBold"> Negrito
+            </label>
+          </div>
+        </div>
+        <button class="btn btn-green" style="width:100%;" id="btnAddMode" onclick="toggleAddMode()">🖱 Ativar modo inserção</button>
+        <div style="margin-top:10px; font-size:11px; color:var(--text2); line-height:1.7;">
+          Ative o modo, depois clique onde quer inserir o texto no PDF.
+        </div>
+      </div>
+
+      <div class="sidebar-foot">
+        <button class="btn btn-blue" onclick="downloadPdf()" disabled id="btnDL2">⬇ Baixar PDF Editado</button>
+        <button class="btn btn-outline btn-sm" onclick="location.href='/'">← Abrir outro PDF</button>
       </div>
     </div>
 
-    <!-- Page canvas -->
+    <!-- Canvas -->
     <div class="canvas-area" id="canvasArea">
-      <div class="spinner" id="pageSpinner"></div>
+      <div class="spinner"></div>
     </div>
   </div>
 </div>
@@ -298,252 +250,352 @@
 <div id="toast"></div>
 
 <script>
-  let sessionId = null;
-  let pageCount = 0;
-  let currentPage = 0;
-  let pageData = {};   // cache: page_num -> {image, words, width, height}
-  let selectedWord = null;
-  let wordInfo = null;
-  let modifiedWords = new Set(); // "page_wordIdx" keys
+  let sessionId = null, pageCount = 0, currentPage = 0;
+  let pageCache = {};   // page_num -> render data
+  let selectedWord = null, wordInfo = null;
+  let modifiedSet = new Set();
+  let currentMode = 'click';
+  let addModeActive = false;
+  let findHits = [];    // current page hit rects for highlighting
 
-  // ── Open PDF ──
+  // ── Upload ──
   function handleDrop(e) {
     e.preventDefault();
     document.getElementById('dropZone').classList.remove('drag');
-    const f = e.dataTransfer.files[0];
-    if (f) openPdf(f);
+    if (e.dataTransfer.files[0]) openPdf(e.dataTransfer.files[0]);
   }
 
   async function openPdf(file) {
-    const password = document.getElementById('pdfPasswordInput').value;
-    const errEl = document.getElementById('uploadError');
-    errEl.style.display = 'none';
-
-    const zone = document.getElementById('dropZone');
-    zone.innerHTML = '<div class="spinner"></div>';
-
-    const formData = new FormData();
-    formData.append('file', file);
-    if (password) formData.append('password', password);
-
+    document.getElementById('uploadErr').textContent = '';
+    const dz = document.getElementById('dropZone');
+    dz.innerHTML = '<div class="spinner"></div>';
+    const fd = new FormData();
+    fd.append('file', file);
+    const pw = document.getElementById('pdfPass').value;
+    if (pw) fd.append('password', pw);
     try {
-      const res = await fetch('/api/pdf-edit/open', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (data.error) { showUploadError(data.error); resetDrop(); return; }
-
-      sessionId = data.session_id;
-      pageCount = data.page_count;
-
-      document.getElementById('sideFilename').textContent = data.filename;
-      document.getElementById('sideInfo').textContent = `${pageCount} página${pageCount > 1 ? 's' : ''}`;
+      const res = await fetch('/api/pdf-edit/open', { method: 'POST', body: fd });
+      const d = await res.json();
+      if (d.error) { document.getElementById('uploadErr').textContent = '❌ ' + d.error; resetDZ(); return; }
+      sessionId = d.session_id;
+      pageCount = d.page_count;
+      document.getElementById('sideFile').textContent = d.filename;
+      document.getElementById('sideInfo').textContent = `${pageCount} página${pageCount>1?'s':''}`;
       document.getElementById('uploadArea').style.display = 'none';
       document.getElementById('editorArea').style.display = 'block';
-      document.getElementById('btnDownload').disabled = false;
-      document.getElementById('btnDownload2').disabled = false;
-
-      currentPage = 0;
+      ['btnDL','btnDL2'].forEach(id => document.getElementById(id).disabled = false);
       loadPage(0);
-    } catch(e) {
-      showUploadError('Erro ao abrir PDF: ' + e.message);
-      resetDrop();
+    } catch(e) { document.getElementById('uploadErr').textContent = '❌ ' + e.message; resetDZ(); }
+  }
+
+  function resetDZ() {
+    document.getElementById('dropZone').innerHTML = '<div class="dz-icon">📄</div><div class="dz-label">Clique ou arraste o PDF aqui</div><div class="dz-sub">Qualquer PDF</div>';
+  }
+
+  // ── Modes ──
+  function setMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('tab' + mode.charAt(0).toUpperCase() + mode.slice(1).replace('replace','R').replace('findreplace','FR').replace('addtext','Add')).classList.add('active');
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+
+    const panelMap = { click: 'panelClick', findreplace: 'panelFR', addtext: 'panelAdd' };
+    document.getElementById(panelMap[mode]).classList.add('active');
+
+    const ca = document.getElementById('canvasArea');
+    if (mode === 'addtext' && addModeActive) {
+      ca.classList.add('add-mode');
+    } else {
+      ca.classList.remove('add-mode');
+      if (mode !== 'addtext') { addModeActive = false; updateAddModeUI(); }
     }
+    clearClickSel();
   }
 
-  function showUploadError(msg) {
-    const el = document.getElementById('uploadError');
-    el.textContent = '❌ ' + msg;
-    el.style.display = 'block';
-  }
+  // Fix tab IDs
+  document.getElementById('tabClick').id = 'tabClick';
+  document.getElementById('tabFR').id = 'tabFR';
+  document.getElementById('tabAdd').id = 'tabAdd';
 
-  function resetDrop() {
-    document.getElementById('dropZone').innerHTML = `
-      <div class="icon">📄</div>
-      <div class="label">Clique ou arraste o PDF aqui</div>
-      <div class="sub">Qualquer PDF</div>`;
+  function setModeTab(mode) {
+    ['click','FR','Add'].forEach(m => {
+      const el = document.querySelector(`[onclick="setMode('${m.toLowerCase()}')"]`) ||
+                 document.querySelector(`[onclick="setMode('findreplace')"]`) ||
+                 document.querySelector(`[onclick="setMode('addtext')"]`);
+    });
+    // simpler: just toggle active class
+    document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
   }
 
   // ── Load Page ──
   async function loadPage(num) {
     if (num < 0 || num >= pageCount) return;
     currentPage = num;
-    document.getElementById('pageLabel').textContent = `Pág ${num + 1} / ${pageCount}`;
-    clearSelection();
+    document.getElementById('pageLabel').textContent = `${num+1} / ${pageCount}`;
+    clearClickSel();
+    findHits = [];
 
     const area = document.getElementById('canvasArea');
     area.innerHTML = '<div class="spinner"></div>';
 
-    if (pageData[num]) {
-      renderPage(pageData[num]);
-      return;
-    }
+    if (pageCache[num]) { renderPage(pageCache[num]); return; }
 
     try {
       const res = await fetch(`/api/pdf-edit/page/${sessionId}/${num}`);
-      const data = await res.json();
-      if (data.error) { area.innerHTML = `<div style="color:var(--red)">${data.error}</div>`; return; }
-      pageData[num] = data;
-      renderPage(data);
-    } catch(e) {
-      area.innerHTML = `<div style="color:var(--red)">Erro: ${e.message}</div>`;
-    }
+      const d = await res.json();
+      if (d.error) { area.innerHTML = `<div style="color:var(--red);padding:20px">${d.error}</div>`; return; }
+      pageCache[num] = d;
+      renderPage(d);
+    } catch(e) { area.innerHTML = `<div style="color:var(--red);padding:20px">Erro: ${e.message}</div>`; }
   }
+
+  function changePage(delta) { loadPage(currentPage + delta); }
 
   function renderPage(data) {
     const area = document.getElementById('canvasArea');
     area.innerHTML = '';
 
-    const container = document.createElement('div');
-    container.className = 'page-container';
-    container.style.width = data.width + 'px';
-    container.style.height = data.height + 'px';
+    const wrap = document.createElement('div');
+    wrap.className = 'page-container';
+    wrap.style.width = data.width + 'px';
+    wrap.style.height = data.height + 'px';
 
     const img = document.createElement('img');
     img.src = 'data:image/png;base64,' + data.image;
-    img.style.width = data.width + 'px';
-    img.style.height = data.height + 'px';
-    container.appendChild(img);
+    img.style.cssText = `width:${data.width}px; height:${data.height}px; display:block;`;
+    wrap.appendChild(img);
 
     // Word overlays
     data.words.forEach((w, i) => {
       const div = document.createElement('div');
       div.className = 'word-overlay';
-      const key = `${currentPage}_${i}`;
-      if (modifiedWords.has(key)) div.classList.add('modified');
-      div.style.left   = w.x0 + 'px';
-      div.style.top    = w.y0 + 'px';
-      div.style.width  = (w.x1 - w.x0) + 'px';
-      div.style.height = (w.y1 - w.y0) + 'px';
       div.dataset.idx = i;
+      const key = `${currentPage}_${i}`;
+      if (modifiedSet.has(key)) div.classList.add('modified');
+
+      // Check if this word overlaps a find hit
+      if (findHits.length) {
+        const cx = (w.x0 + w.x1) / 2, cy = (w.y0 + w.y1) / 2;
+        for (const h of findHits) {
+          if (cx >= h.x0 && cx <= h.x1 && cy >= h.y0 && cy <= h.y1) { div.classList.add('hit'); break; }
+        }
+      }
+
+      Object.assign(div.style, { left: w.x0+'px', top: w.y0+'px', width: (w.x1-w.x0)+'px', height: (w.y1-w.y0)+'px' });
       div.title = w.text;
-      div.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectWord(i, w, container);
-      });
-      container.appendChild(div);
+      div.addEventListener('click', e => { e.stopPropagation(); onWordClick(i, w, wrap); });
+      wrap.appendChild(div);
     });
 
-    // Click on empty area clears selection
-    container.addEventListener('click', () => clearSelection());
+    // Click on blank area
+    wrap.addEventListener('click', e => {
+      if (currentMode === 'addtext' && addModeActive) {
+        const rect = wrap.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        doAddText(cx / 2, cy / 2); // convert to PDF coords
+      } else {
+        clearClickSel();
+      }
+    });
 
-    area.appendChild(container);
+    if (currentMode === 'addtext' && addModeActive) area.classList.add('add-mode');
+
+    area.appendChild(wrap);
+
+    // Re-highlight find if active
+    if (document.getElementById('frFind').value.trim()) highlightFind(false);
   }
 
-  // ── Select Word ──
-  async function selectWord(idx, w, container) {
-    // Deselect previous
-    container.querySelectorAll('.word-overlay').forEach(el => el.classList.remove('selected'));
-    container.querySelectorAll('.word-overlay')[idx + 1]?.classList.add('selected'); // +1 for img
-    // Actually find by data-idx
-    container.querySelectorAll('[data-idx]').forEach(el => {
-      el.classList.toggle('selected', parseInt(el.dataset.idx) === idx);
-    });
+  // ── Click to Edit ──
+  async function onWordClick(idx, w, wrap) {
+    if (currentMode === 'addtext' && addModeActive) return;
+    if (currentMode !== 'click') { setMode('click'); }
+
+    wrap.querySelectorAll('.word-overlay').forEach(el => el.classList.remove('selected'));
+    wrap.querySelector(`[data-idx="${idx}"]`)?.classList.add('selected');
 
     selectedWord = { idx, word: w, page: currentPage };
-    document.getElementById('newTextInput').value = w.text;
+    document.getElementById('clickNewText').value = w.text;
+    document.getElementById('clickHint').style.display = 'none';
+    document.getElementById('clickWordPanel').style.display = 'block';
+    document.getElementById('wcText').textContent = w.text;
+    document.getElementById('wcMeta').textContent = 'Buscando fonte...';
 
-    // Show placeholder while loading font info
-    document.getElementById('noSelection').style.display = 'none';
-    document.getElementById('wordPanel').style.display = 'block';
-    document.getElementById('wordOriginal').textContent = w.text;
-    document.getElementById('wordMeta').textContent = 'Carregando info da fonte...';
-
-    // Fetch font info (PDF coords = canvas coords / 2)
+    // Fetch font info
     try {
       const cx = ((w.x0 + w.x1) / 2) / 2;
       const cy = ((w.y0 + w.y1) / 2) / 2;
       const res = await fetch(`/api/pdf-edit/word-info/${sessionId}/${currentPage}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ x: cx, y: cy })
       });
       wordInfo = await res.json();
-      if (wordInfo.error) {
-        document.getElementById('wordMeta').textContent = 'Fonte: padrão';
-      } else {
-        document.getElementById('wordMeta').innerHTML =
-          `Fonte: <strong>${wordInfo.font}</strong> &nbsp;|&nbsp; Tamanho: <strong>${wordInfo.size}pt</strong>`;
-      }
-    } catch(e) {
-      document.getElementById('wordMeta').textContent = 'Info da fonte indisponível';
-    }
+      document.getElementById('wcMeta').innerHTML = wordInfo.error
+        ? 'Fonte padrão'
+        : `<b>${wordInfo.font}</b> &nbsp;${wordInfo.size}pt`;
+    } catch { document.getElementById('wcMeta').textContent = 'Fonte padrão'; }
 
-    document.getElementById('newTextInput').focus();
-    document.getElementById('newTextInput').select();
+    document.getElementById('clickNewText').focus();
+    document.getElementById('clickNewText').select();
   }
 
-  function clearSelection() {
-    selectedWord = null;
-    wordInfo = null;
-    document.getElementById('noSelection').style.display = 'block';
-    document.getElementById('wordPanel').style.display = 'none';
+  function clearClickSel() {
+    selectedWord = null; wordInfo = null;
+    document.getElementById('clickHint').style.display = 'block';
+    document.getElementById('clickWordPanel').style.display = 'none';
     document.querySelectorAll('.word-overlay').forEach(el => el.classList.remove('selected'));
   }
 
-  // ── Apply Edit ──
-  async function applyEdit() {
+  async function applyClickEdit() {
     if (!selectedWord) return;
-    const newText = document.getElementById('newTextInput').value;
+    const newText = document.getElementById('clickNewText').value;
     if (!newText.trim()) return;
-
     const w = selectedWord.word;
     const payload = {
       session_id: sessionId,
       page: selectedWord.page,
       old_text: w.text,
       new_text: newText,
-      // PDF coords (unscaled)
-      bbox: [w.x0 / 2, w.y0 / 2, w.x1 / 2, w.y1 / 2],
+      bbox: [w.x0/2, w.y0/2, w.x1/2, w.y1/2],
       font: wordInfo?.font || 'Helvetica',
-      size: wordInfo?.size || 12,
+      size: wordInfo?.size || 10,
       color: wordInfo?.color || 0
     };
-
     try {
       const res = await fetch('/api/pdf-edit/replace', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (data.error) { toast('Erro: ' + data.error, true); return; }
-
-      // Mark as modified, invalidate page cache
-      const key = `${selectedWord.page}_${selectedWord.idx}`;
-      modifiedWords.add(key);
-      delete pageData[selectedWord.page];
-
-      toast(`"${w.text}" → "${newText}" aplicado!`);
-      clearSelection();
+      const d = await res.json();
+      if (d.error) { toast(d.error, true); return; }
+      modifiedSet.add(`${selectedWord.page}_${selectedWord.idx}`);
+      delete pageCache[selectedWord.page];
+      toast(`"${w.text}" → "${newText}"`);
+      clearClickSel();
       loadPage(currentPage);
-    } catch(e) {
-      toast('Erro: ' + e.message, true);
+    } catch(e) { toast(e.message, true); }
+  }
+
+  // ── Find & Replace ──
+  async function highlightFind(doAlert = false) {
+    const q = document.getElementById('frFind').value.trim();
+    if (!q || !sessionId) return;
+    // Reload page to show highlights
+    delete pageCache[currentPage];
+    // We'll pass the query to renderPage via a lightweight approach:
+    // just reload, and after render call a search to get hit boxes
+    try {
+      const res = await fetch(`/api/pdf-edit/page/${sessionId}/${currentPage}`);
+      const d = await res.json();
+      pageCache[currentPage] = d;
+
+      // Get hit positions from server
+      const r2 = await fetch(`/api/pdf-edit/search`, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ session_id: sessionId, page: currentPage, query: q })
+      });
+      const hits = await r2.json();
+      findHits = (hits.rects || []).map(r => ({
+        x0: r[0]*2, y0: r[1]*2, x1: r[2]*2, y1: r[3]*2
+      }));
+      renderPage(d);
+    } catch {}
+  }
+
+  async function doFindReplace() {
+    const find = document.getElementById('frFind').value.trim();
+    const replace = document.getElementById('frReplace').value;
+    const allPages = document.getElementById('frAllPages').checked;
+    const resEl = document.getElementById('frResult');
+
+    if (!find) { resEl.textContent = 'Digite o texto a localizar.'; resEl.className = 'fr-result error'; resEl.style.display='block'; return; }
+    resEl.style.display = 'none';
+
+    try {
+      const payload = { session_id: sessionId, find, replace };
+      if (!allPages) payload.pages = [currentPage];
+      const res = await fetch('/api/pdf-edit/find-replace', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+      });
+      const d = await res.json();
+      if (d.error) { resEl.textContent = '❌ ' + d.error; resEl.className = 'fr-result error'; resEl.style.display='block'; return; }
+
+      if (d.replaced === 0) {
+        resEl.textContent = `Nenhuma ocorrência de "${find}" encontrada.`;
+        resEl.className = 'fr-result error';
+      } else {
+        resEl.textContent = `✅ ${d.replaced} substituição${d.replaced>1?'s':''} em ${d.pages.length} página${d.pages.length>1?'s':''}.`;
+        resEl.className = 'fr-result';
+        d.pages.forEach(p => delete pageCache[p]);
+        findHits = [];
+        loadPage(currentPage);
+      }
+      resEl.style.display = 'block';
+    } catch(e) { resEl.textContent = '❌ ' + e.message; resEl.className='fr-result error'; resEl.style.display='block'; }
+  }
+
+  // ── Add Text ──
+  function toggleAddMode() {
+    addModeActive = !addModeActive;
+    updateAddModeUI();
+    document.getElementById('canvasArea').classList.toggle('add-mode', addModeActive);
+  }
+
+  function updateAddModeUI() {
+    const btn = document.getElementById('btnAddMode');
+    const hint = document.getElementById('addModeHint');
+    if (addModeActive) {
+      btn.textContent = '⏹ Desativar modo inserção';
+      btn.classList.remove('btn-green'); btn.classList.add('btn-outline');
+      hint.style.display = 'block';
+    } else {
+      btn.textContent = '🖱 Ativar modo inserção';
+      btn.classList.add('btn-green'); btn.classList.remove('btn-outline');
+      hint.style.display = 'none';
     }
   }
 
-  // ── Navigation ──
-  function changePage(delta) {
-    loadPage(currentPage + delta);
+  async function doAddText(pdfX, pdfY) {
+    const text = document.getElementById('atText').value.trim();
+    if (!text) { toast('Digite o texto antes de clicar.', true); return; }
+    const size = parseFloat(document.getElementById('atSize').value) || 10;
+    const color = document.getElementById('atColor').value;
+    const bold = document.getElementById('atBold').checked;
+
+    try {
+      const res = await fetch('/api/pdf-edit/add-text', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ session_id: sessionId, page: currentPage, x: pdfX, y: pdfY, text, size, color, bold })
+      });
+      const d = await res.json();
+      if (d.error) { toast(d.error, true); return; }
+      delete pageCache[currentPage];
+      toast(`Texto inserido!`);
+      loadPage(currentPage);
+    } catch(e) { toast(e.message, true); }
   }
 
   // ── Download ──
   function downloadPdf() {
-    if (!sessionId) return;
-    window.location.href = `/api/pdf-edit/download/${sessionId}`;
+    if (sessionId) window.location.href = `/api/pdf-edit/download/${sessionId}`;
   }
 
   // ── Toast ──
-  function toast(msg, isError = false) {
+  function toast(msg, isErr = false) {
     const el = document.getElementById('toast');
-    el.textContent = isError ? '❌ ' + msg : '✅ ' + msg;
-    el.className = 'show' + (isError ? ' error' : '');
-    setTimeout(() => el.className = '', 2800);
+    el.textContent = (isErr ? '❌ ' : '✅ ') + msg;
+    el.className = 'show' + (isErr ? ' err' : '');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.className = '', 2800);
   }
 
-  // Keyboard shortcut: Enter to apply
+  // ── Keyboard ──
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') clearSelection();
-    if (e.key === 'ArrowLeft' && document.activeElement.tagName !== 'INPUT') changePage(-1);
-    if (e.key === 'ArrowRight' && document.activeElement.tagName !== 'INPUT') changePage(1);
+    const tag = document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (e.key === 'Escape') { clearClickSel(); if (addModeActive) { addModeActive=false; updateAddModeUI(); document.getElementById('canvasArea').classList.remove('add-mode'); } }
+    if (e.key === 'ArrowLeft') changePage(-1);
+    if (e.key === 'ArrowRight') changePage(1);
   });
 </script>
 </body>

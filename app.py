@@ -1802,6 +1802,162 @@ def pdf_edit_download(session_id):
     return send_file(s["path"], as_attachment=True, download_name=name)
 
 
+@app.route("/api/pdf-edit/find-replace", methods=["POST"])
+def pdf_edit_find_replace():
+    """Find all occurrences of a text across the whole PDF and replace them.
+    Preserves the font, size and color of the original text at each location."""
+    import fitz
+    data = request.json
+    session_id = data.get("session_id")
+    find_text = data.get("find", "").strip()
+    replace_text = data.get("replace", "").strip()
+    pages_only = data.get("pages")  # None = all pages, or list of page numbers
+
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+    if not find_text:
+        return jsonify({"error": "Texto de busca vazio"}), 400
+
+    doc = fitz.open(s["path"])
+    total_replaced = 0
+    pages_affected = []
+
+    page_range = pages_only if pages_only else range(doc.page_count)
+
+    for pnum in page_range:
+        page = doc[pnum]
+        hits = page.search_for(find_text, quads=False)
+        if not hits:
+            continue
+
+        pages_affected.append(pnum)
+
+        for rect in hits:
+            # Find font info for this hit by checking spans that intersect
+            font_name = "helv"
+            font_size = 10.0
+            color = (0, 0, 0)
+            blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]
+            for block in blocks:
+                if block.get("type") != 0:
+                    continue
+                found = False
+                for line in block.get("lines", []):
+                    for span in line.get("spans", []):
+                        sr = fitz.Rect(span["bbox"])
+                        if sr.intersects(rect):
+                            font_size = span["size"]
+                            # Convert color int to RGB
+                            c = span["color"]
+                            color = (((c >> 16) & 0xFF) / 255.0,
+                                     ((c >> 8) & 0xFF) / 255.0,
+                                     (c & 0xFF) / 255.0)
+                            raw_font = span.get("font", "")
+                            # Map to built-in
+                            font_map = {
+                                "arial": "helv", "helvetica": "helv",
+                                "times": "tiro", "courier": "cour",
+                                "bold": "helv",
+                            }
+                            font_name = "helv"
+                            for k, v in font_map.items():
+                                if k in raw_font.lower():
+                                    font_name = v
+                                    break
+                            found = True
+                            break
+                    if found:
+                        break
+
+            # Redact original text
+            page.add_redact_annot(rect, fill=(1, 1, 1))
+            page.apply_redactions()
+
+            # Insert replacement at same baseline
+            insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
+            try:
+                page.insert_text(insert_pt, replace_text,
+                                 fontname=font_name,
+                                 fontsize=font_size,
+                                 color=color)
+            except Exception:
+                page.insert_text(insert_pt, replace_text,
+                                 fontsize=font_size,
+                                 color=color)
+            total_replaced += 1
+
+    doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
+    doc.close()
+
+    return jsonify({
+        "status": "ok",
+        "replaced": total_replaced,
+        "pages": pages_affected
+    })
+
+
+@app.route("/api/pdf-edit/search", methods=["POST"])
+def pdf_edit_search():
+    """Return bounding rects of all occurrences of a query on a page (PDF coords)."""
+    import fitz
+    data = request.json
+    s = pdf_sessions.get(data.get("session_id"))
+    if not s:
+        return jsonify({"rects": []})
+    query = data.get("query", "").strip()
+    page_num = data.get("page", 0)
+    if not query:
+        return jsonify({"rects": []})
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+    hits = page.search_for(query)
+    rects = [[r.x0, r.y0, r.x1, r.y1] for r in hits]
+    doc.close()
+    return jsonify({"rects": rects, "count": len(rects)})
+
+
+@app.route("/api/pdf-edit/add-text", methods=["POST"])
+def pdf_edit_add_text():
+    """Add free text at a given position on a page."""
+    import fitz
+    data = request.json
+    session_id = data.get("session_id")
+    page_num = data.get("page", 0)
+    x = data.get("x", 100)          # PDF coords (unscaled)
+    y = data.get("y", 100)
+    text = data.get("text", "")
+    font_size = data.get("size", 12)
+    color_hex = data.get("color", "#000000").lstrip("#")
+    bold = data.get("bold", False)
+
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+    if not text:
+        return jsonify({"error": "Texto vazio"}), 400
+
+    # Parse color
+    try:
+        r = int(color_hex[0:2], 16) / 255.0
+        g = int(color_hex[2:4], 16) / 255.0
+        b = int(color_hex[4:6], 16) / 255.0
+    except Exception:
+        r, g, b = 0, 0, 0
+
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+    font_name = "hebo" if bold else "helv"
+    page.insert_text(fitz.Point(x, y), text,
+                     fontname=font_name,
+                     fontsize=font_size,
+                     color=(r, g, b))
+    doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
+    doc.close()
+
+    return jsonify({"status": "ok"})
+
+
 @app.route("/api/drive-status")
 def drive_status():
     """Check if Google Drive is configured."""
