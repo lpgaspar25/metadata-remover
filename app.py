@@ -1872,12 +1872,38 @@ def pdf_edit_replace():
     page.add_redact_annot(rect, fill=bg)
     page.apply_redactions()
 
-    insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
-    _insert_text_preserve_font(page, doc, insert_pt, new_text, font_name, font_size, color)
+    # If new_text is empty string → erase mode (just redact, don't insert)
+    if new_text:
+        insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
+        _insert_text_preserve_font(page, doc, insert_pt, new_text, font_name, font_size, color)
 
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "action": "replaced" if new_text else "erased"})
+
+
+@app.route("/api/pdf-edit/erase", methods=["POST"])
+def pdf_edit_erase():
+    """Erase (delete) text in the PDF at given bbox — redact with background color, no replacement."""
+    import fitz
+    data = request.json
+    session_id = data.get("session_id")
+    page_num = data.get("page", 0)
+    bbox = data.get("bbox")
+
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+    rect = fitz.Rect(bbox)
+    bg = _get_bg_color(page, rect)
+    page.add_redact_annot(rect, fill=bg)
+    page.apply_redactions()
+    doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
+    doc.close()
+    return jsonify({"status": "ok", "action": "erased"})
 
 
 @app.route("/api/pdf-edit/download/<session_id>")

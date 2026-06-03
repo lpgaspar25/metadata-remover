@@ -182,7 +182,12 @@
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-primary" style="flex:1;" onclick="applyClickEdit()">✓ Aplicar</button>
+            <button class="btn btn-outline" style="color:var(--red); border-color:rgba(225,112,85,0.4);" onclick="eraseWord()" title="Apagar esta palavra">🗑</button>
             <button class="btn btn-outline" onclick="clearClickSel()">✕</button>
+          </div>
+          <div style="font-size:11px; color:var(--text2); margin-top:8px; line-height:1.6;">
+            💡 Deixe o campo vazio e clique <b>Aplicar</b> para apagar, ou use 🗑 diretamente.<br>
+            Clique novamente na palavra para <b>reeditar</b>.
           </div>
         </div>
       </div>
@@ -450,8 +455,14 @@
   async function applyClickEdit() {
     if (!selectedWord) return;
     const newText = document.getElementById('clickNewText').value;
-    if (!newText.trim()) return;
     const w = selectedWord.word;
+
+    // Empty text = erase
+    if (!newText.trim()) {
+      await eraseWord();
+      return;
+    }
+
     const payload = {
       session_id: sessionId,
       page: selectedWord.page,
@@ -471,6 +482,29 @@
       modifiedSet.add(`${selectedWord.page}_${selectedWord.idx}`);
       delete pageCache[selectedWord.page];
       toast(`"${w.text}" → "${newText}"`);
+      clearClickSel();
+      loadPage(currentPage);
+    } catch(e) { toast(e.message, true); }
+  }
+
+  async function eraseWord() {
+    if (!selectedWord) return;
+    const w = selectedWord.word;
+    if (!confirm(`Apagar "${w.text}"?`)) return;
+    try {
+      const res = await fetch('/api/pdf-edit/erase', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({
+          session_id: sessionId,
+          page: selectedWord.page,
+          bbox: [w.x0/2, w.y0/2, w.x1/2, w.y1/2]
+        })
+      });
+      const d = await res.json();
+      if (d.error) { toast(d.error, true); return; }
+      modifiedSet.add(`${selectedWord.page}_${selectedWord.idx}`);
+      delete pageCache[selectedWord.page];
+      toast(`"${w.text}" apagado`);
       clearClickSel();
       loadPage(currentPage);
     } catch(e) { toast(e.message, true); }
