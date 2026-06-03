@@ -841,6 +841,68 @@
     </div>
 </div>
 
+<!-- ══════════════════════════════════════════ -->
+<!-- PDF UNLOCK SECTION -->
+<!-- ══════════════════════════════════════════ -->
+<div style="max-width:860px; margin:32px auto 0; padding:0 20px;">
+    <div style="background:var(--card); border:1.5px solid rgba(116,185,255,0.35); border-radius:16px; padding:28px;">
+        <h2 style="color:#74b9ff; margin-bottom:6px; font-size:18px;">🔓 Remover Senha de PDFs</h2>
+        <p style="color:var(--text2); font-size:13px; margin-bottom:20px;">Carregue 1 ou vários PDFs protegidos. Tenta remover automaticamente — se não conseguir, informe a senha.</p>
+
+        <!-- Drop zone -->
+        <div id="pdfDropZone" style="border:2px dashed rgba(116,185,255,0.5); border-radius:12px; padding:28px; text-align:center; cursor:pointer; transition:all .2s; margin-bottom:16px;"
+             onclick="document.getElementById('pdfFileInput').click()"
+             ondragover="event.preventDefault(); this.style.borderColor='#74b9ff'"
+             ondragleave="this.style.borderColor='rgba(116,185,255,0.5)'"
+             ondrop="handlePdfDrop(event)">
+            <div style="font-size:32px; margin-bottom:8px;">🔒</div>
+            <div style="color:#74b9ff; font-weight:600; font-size:14px;">Clique ou arraste os PDFs aqui</div>
+            <div style="color:var(--text2); font-size:12px; margin-top:4px;">Suporte a múltiplos arquivos — até 30+ PDFs de uma vez</div>
+        </div>
+        <input type="file" id="pdfFileInput" accept=".pdf" multiple style="display:none" onchange="handlePdfFiles(this.files)">
+
+        <!-- Password field -->
+        <div style="display:flex; gap:12px; align-items:center; margin-bottom:16px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:200px;">
+                <label style="font-size:12px; color:var(--text2); display:block; margin-bottom:4px;">Senha (deixe vazio para tentar automaticamente)</label>
+                <input type="text" id="pdfPassword" placeholder="Ex: 12345  ou  seu CPF" style="width:100%; padding:10px 14px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.12); border-radius:8px; color:#fff; font-size:14px; outline:none; box-sizing:border-box;">
+            </div>
+            <button class="btn btn-primary" id="btnUnlockPdf" style="background:#74b9ff; color:#1a1a2e; margin-top:18px; min-width:140px;" onclick="startPdfUnlock()" disabled>
+                🔓 Desbloquear
+            </button>
+        </div>
+
+        <!-- PDF file list -->
+        <div id="pdfFileList" style="display:none; margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                <span style="color:#74b9ff; font-size:13px; font-weight:600;" id="pdfFileCount"></span>
+                <button class="btn btn-outline" style="font-size:11px; padding:4px 10px;" onclick="clearPdfs()">Limpar</button>
+            </div>
+            <div id="pdfFileItems" style="display:flex; flex-direction:column; gap:6px; max-height:200px; overflow-y:auto;"></div>
+        </div>
+
+        <!-- PDF Progress -->
+        <div id="pdfProgress" style="display:none; margin-bottom:16px;">
+            <div style="background:rgba(255,255,255,0.08); border-radius:8px; height:10px; overflow:hidden; margin-bottom:8px;">
+                <div id="pdfProgressFill" style="height:100%; background:#74b9ff; width:0%; transition:width .3s; border-radius:8px;"></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text2);">
+                <span id="pdfProgressText">Processando...</span>
+                <span id="pdfProgressPct">0%</span>
+            </div>
+        </div>
+
+        <!-- PDF Results -->
+        <div id="pdfResults" style="display:none;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <span style="color:#00b894; font-weight:600; font-size:14px;" id="pdfResultTitle"></span>
+                <button class="btn btn-primary" style="font-size:12px; background:#74b9ff; color:#1a1a2e;" onclick="downloadAllPdfs()">⬇ Baixar Todos (ZIP)</button>
+            </div>
+            <div id="pdfResultItems" style="display:flex; flex-direction:column; gap:6px; max-height:260px; overflow-y:auto;"></div>
+        </div>
+    </div>
+</div>
+
 <!-- Simple metadata modal (pre-processing) -->
 <div class="modal-overlay" id="metaModal">
     <div class="modal">
@@ -1327,6 +1389,148 @@
             closeCompareModal();
         }
     });
+
+    // ── PDF Unlock ──
+    let pdfFiles = [];
+    let pdfJobId = null;
+    let pdfJobInfo = [];
+
+    function handlePdfDrop(e) {
+        e.preventDefault();
+        document.getElementById('pdfDropZone').style.borderColor = 'rgba(116,185,255,0.5)';
+        handlePdfFiles(e.dataTransfer.files);
+    }
+
+    function handlePdfFiles(fileList) {
+        const newFiles = Array.from(fileList).filter(f => f.name.toLowerCase().endsWith('.pdf'));
+        if (!newFiles.length) { alert('Selecione arquivos PDF.'); return; }
+        pdfFiles = [...pdfFiles, ...newFiles];
+        renderPdfList();
+        // Upload them
+        uploadPdfs(newFiles);
+    }
+
+    function renderPdfList() {
+        const listEl = document.getElementById('pdfFileList');
+        const items = document.getElementById('pdfFileItems');
+        const count = document.getElementById('pdfFileCount');
+        listEl.style.display = 'block';
+        count.textContent = `${pdfFiles.length} PDF${pdfFiles.length > 1 ? 's' : ''} carregados`;
+        items.innerHTML = pdfFiles.map((f, i) => `
+            <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; background:rgba(116,185,255,0.08); border-radius:8px; font-size:13px;">
+                <span style="font-size:16px;">📄</span>
+                <span style="flex:1; color:#dfe6e9;">${f.name}</span>
+                <span style="color:var(--text2);">${(f.size/1024).toFixed(0)} KB</span>
+            </div>
+        `).join('');
+    }
+
+    function clearPdfs() {
+        pdfFiles = [];
+        pdfJobId = null;
+        pdfJobInfo = [];
+        document.getElementById('pdfFileList').style.display = 'none';
+        document.getElementById('pdfProgress').style.display = 'none';
+        document.getElementById('pdfResults').style.display = 'none';
+        document.getElementById('btnUnlockPdf').disabled = true;
+        document.getElementById('pdfFileInput').value = '';
+    }
+
+    async function uploadPdfs(newFiles) {
+        const formData = new FormData();
+        newFiles.forEach(f => formData.append('files', f));
+        try {
+            const res = await fetch('/api/upload-pdf', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            pdfJobId = data.job_id;
+            pdfJobInfo = [...pdfJobInfo, ...data.files];
+            document.getElementById('btnUnlockPdf').disabled = false;
+        } catch(e) {
+            alert('Erro ao carregar PDFs: ' + e.message);
+        }
+    }
+
+    async function startPdfUnlock() {
+        if (!pdfJobId || !pdfJobInfo.length) return;
+        const password = document.getElementById('pdfPassword').value.trim();
+        const btn = document.getElementById('btnUnlockPdf');
+        btn.disabled = true;
+        btn.textContent = '⏳ Processando...';
+        document.getElementById('pdfProgress').style.display = 'block';
+        document.getElementById('pdfResults').style.display = 'none';
+
+        try {
+            const res = await fetch('/api/unlock-pdf', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ job_id: pdfJobId, files: pdfJobInfo, password })
+            });
+            const data = await res.json();
+            if (data.error) { alert(data.error); btn.disabled = false; btn.textContent = '🔓 Desbloquear'; return; }
+            pdfJobId = data.job_id;
+            pollPdfStatus();
+        } catch(e) {
+            alert('Erro: ' + e.message);
+            btn.disabled = false;
+            btn.textContent = '🔓 Desbloquear';
+        }
+    }
+
+    function pollPdfStatus() {
+        fetch(`/api/status/${pdfJobId}`)
+            .then(r => r.json())
+            .then(data => {
+                const total = data.total || 1;
+                const current = data.current || 0;
+                const pct = Math.round((current / total) * 100);
+                document.getElementById('pdfProgressFill').style.width = pct + '%';
+                document.getElementById('pdfProgressPct').textContent = pct + '%';
+                document.getElementById('pdfProgressText').textContent = `${current} de ${total} PDFs processados`;
+
+                if (data.status === 'done') {
+                    showPdfResults(data.results || []);
+                } else {
+                    setTimeout(pollPdfStatus, 600);
+                }
+            })
+            .catch(() => setTimeout(pollPdfStatus, 1000));
+    }
+
+    function showPdfResults(results) {
+        document.getElementById('btnUnlockPdf').disabled = false;
+        document.getElementById('btnUnlockPdf').textContent = '🔓 Desbloquear';
+        document.getElementById('pdfProgress').style.display = 'none';
+        document.getElementById('pdfResults').style.display = 'block';
+
+        const ok = results.filter(r => r.status === 'ok').length;
+        const fail = results.filter(r => r.status !== 'ok').length;
+        document.getElementById('pdfResultTitle').textContent =
+            `✅ ${ok} desbloqueado${ok !== 1 ? 's' : ''}${fail ? `  ❌ ${fail} falhou` : ''}`;
+
+        document.getElementById('pdfResultItems').innerHTML = results.map(r => {
+            if (r.status === 'ok') {
+                return `
+                    <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; background:rgba(0,184,148,0.1); border-radius:8px; font-size:13px;">
+                        <span>✅</span>
+                        <span style="flex:1; color:#dfe6e9;">${r.file}</span>
+                        <span style="color:var(--text2); font-size:11px;">Senha: ${r.password_used || '—'}</span>
+                        <a href="/api/download/${pdfJobId}/${encodeURIComponent(r.output)}" download style="color:#74b9ff; font-size:12px; text-decoration:none;">⬇ Baixar</a>
+                    </div>`;
+            } else {
+                return `
+                    <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; background:rgba(225,112,85,0.1); border-radius:8px; font-size:13px;">
+                        <span>❌</span>
+                        <span style="flex:1; color:#dfe6e9;">${r.file}</span>
+                        <span style="color:#e17055; font-size:11px;">${r.error || 'Senha incorreta'}</span>
+                    </div>`;
+            }
+        }).join('');
+    }
+
+    function downloadAllPdfs() {
+        window.location.href = `/api/download-all/${pdfJobId}`;
+    }
 
     // ── Donor Upload (Copy Metadata mode) ──
     function handleDonorDrop(e) {

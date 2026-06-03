@@ -125,6 +125,7 @@ OUTPUT_DIR.mkdir(exist_ok=True)
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".tiff", ".tif", ".png", ".heic", ".webp", ".bmp", ".gif"}
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v", ".wmv", ".flv", ".3gp", ".webm"}
+PDF_EXTS = {".pdf"}
 FFMPEG = shutil.which("ffmpeg") or "/opt/homebrew/bin/ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "/opt/homebrew/bin/ffprobe"
 EXIFTOOL = shutil.which("exiftool") or "/opt/homebrew/bin/exiftool"
@@ -992,6 +993,95 @@ def process_job(job_id, files_info, mode, custom_meta, donor_path=None):
 
 
 # ─────────────────────────────────────────────
+# PDF Unlock
+# ─────────────────────────────────────────────
+QPDF = shutil.which("qpdf") or "/opt/homebrew/bin/qpdf"
+
+
+def unlock_pdf_pikepdf(input_path, output_path, password=""):
+    """Remove PDF password/encryption using pikepdf. Tries common passwords if none given."""
+    import pikepdf
+
+    passwords_to_try = [password] if password else [""]
+    # Add common Brazilian bank passwords
+    common = ["", "123", "1234", "12345", "123456", "000000", "111111"]
+    for p in common:
+        if p not in passwords_to_try:
+            passwords_to_try.append(p)
+
+    last_error = None
+    for pwd in passwords_to_try:
+        try:
+            with pikepdf.open(input_path, password=pwd) as pdf:
+                # Save without encryption
+                pdf.save(output_path, encryption=False)
+            return {"status": "ok", "action": "unlocked", "password_used": pwd or "(vazia)"}
+        except pikepdf.PasswordError:
+            last_error = "Senha incorreta"
+            continue
+        except Exception as e:
+            last_error = str(e)
+            continue
+
+    return {"status": "error", "action": "unlock_failed", "error": last_error or "Senha incorreta — tente informar a senha manualmente"}
+
+
+def unlock_pdf_qpdf(input_path, output_path, password=""):
+    """Fallback: use qpdf CLI to decrypt PDF."""
+    cmd = [QPDF, "--decrypt"]
+    if password:
+        cmd += [f"--password={password}"]
+    cmd += [input_path, output_path]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if r.returncode == 0:
+        return {"status": "ok", "action": "unlocked"}
+    return {"status": "error", "action": "unlock_failed", "error": r.stderr[:200]}
+
+
+def unlock_pdf(input_path, output_path, password=""):
+    """Try pikepdf first, then qpdf."""
+    try:
+        result = unlock_pdf_pikepdf(input_path, output_path, password)
+        if result["status"] == "ok":
+            return result
+    except Exception:
+        pass
+    # Fallback to qpdf
+    return unlock_pdf_qpdf(input_path, output_path, password)
+
+
+def pdf_unlock_job(job_id, files_info, password=""):
+    """Background job to unlock multiple PDFs."""
+    job = jobs[job_id]
+    job["status"] = "processing"
+    results = []
+    out_dir = OUTPUT_DIR / job_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for i, finfo in enumerate(files_info):
+        job["current"] = i
+        src = Path(finfo["path"])
+        out_name = src.stem + "_unlocked.pdf"
+        out_path = out_dir / out_name
+
+        try:
+            res = unlock_pdf(str(src), str(out_path), password)
+            res["file"] = src.name
+            res["output"] = out_name
+            res["output_size"] = os.path.getsize(str(out_path)) if out_path.exists() else 0
+            res["original_size"] = finfo.get("size", 0)
+        except Exception as e:
+            res = {"status": "error", "file": src.name, "error": str(e)}
+
+        results.append(res)
+        job["results"] = results
+        job["current"] = i + 1
+
+    job["status"] = "done"
+    job["results"] = results
+
+
+# ─────────────────────────────────────────────
 # API Endpoints
 # ─────────────────────────────────────────────
 
@@ -1027,6 +1117,63 @@ def upload_files():
         })
 
     return jsonify({"job_id": job_id, "files": files_info})
+
+
+@app.route("/api/upload-pdf", methods=["POST"])
+def upload_pdfs():
+    """Upload PDFs for batch unlocking."""
+    uploaded = request.files.getlist("files")
+    if not uploaded:
+        return jsonify({"error": "Nenhum arquivo enviado"}), 400
+
+    job_id = str(uuid.uuid4())[:8]
+    job_dir = UPLOAD_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    files_info = []
+    for f in uploaded:
+        if not f.filename:
+            continue
+        safe_name = f.filename.replace("/", "_").replace("\\", "_")
+        if not safe_name.lower().endswith(".pdf"):
+            continue
+        save_path = job_dir / safe_name
+        f.save(str(save_path))
+        files_info.append({
+            "name": safe_name,
+            "path": str(save_path),
+            "size": os.path.getsize(str(save_path))
+        })
+
+    if not files_info:
+        return jsonify({"error": "Nenhum PDF encontrado"}), 400
+
+    return jsonify({"job_id": job_id, "files": files_info, "count": len(files_info)})
+
+
+@app.route("/api/unlock-pdf", methods=["POST"])
+def start_unlock_pdf():
+    """Start PDF unlock job."""
+    data = request.json
+    job_id = data.get("job_id", str(uuid.uuid4())[:8])
+    files_info = data.get("files", [])
+    password = data.get("password", "")
+
+    if not files_info:
+        return jsonify({"error": "Nenhum arquivo"}), 400
+
+    jobs[job_id] = {
+        "status": "queued",
+        "total": len(files_info),
+        "current": 0,
+        "results": []
+    }
+
+    t = threading.Thread(target=pdf_unlock_job, args=(job_id, files_info, password))
+    t.daemon = True
+    t.start()
+
+    return jsonify({"job_id": job_id})
 
 
 @app.route("/api/upload-donor", methods=["POST"])
