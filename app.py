@@ -1723,6 +1723,125 @@ def pdf_edit_word_info(session_id, page_num):
     })
 
 
+def _get_bg_color(page, rect):
+    """Sample background color from the area being replaced."""
+    import fitz
+    # Render a small region and sample the corner pixel
+    clip = fitz.Rect(rect.x0 - 2, rect.y0 - 2, rect.x0 + 4, rect.y0 + 4)
+    clip = clip & page.rect
+    if clip.is_empty:
+        return (1, 1, 1)
+    pix = page.get_pixmap(clip=clip, matrix=fitz.Matrix(1, 1))
+    samples = pix.samples
+    if len(samples) >= 3:
+        return (samples[0] / 255.0, samples[1] / 255.0, samples[2] / 255.0)
+    return (1, 1, 1)
+
+
+SYSTEM_FONT_MAP = {
+    "arial":              "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "arialbold":          "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "arialnarrow":        "/System/Library/Fonts/Supplemental/Arial Narrow.ttf",
+    "arialnarrowbold":    "/System/Library/Fonts/Supplemental/Arial Narrow Bold Italic.ttf",
+    "times":              "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
+    "timesbold":          "/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf",
+    "courier":            "/System/Library/Fonts/Supplemental/Courier New.ttf",
+    "courierbold":        "/System/Library/Fonts/Supplemental/Courier New Bold.ttf",
+    "helvetica":          "/System/Library/Fonts/Helvetica.ttc",
+    "georgia":            "/System/Library/Fonts/Supplemental/Georgia.ttf",
+    "verdana":            "/System/Library/Fonts/Supplemental/Verdana.ttf",
+    "trebuchet":          "/System/Library/Fonts/Supplemental/Trebuchet MS.ttf",
+    "calibri":            "/Library/Fonts/Calibri.ttf",
+}
+
+
+def _find_system_font(span_font_name):
+    """Try to find a system font file that matches the span font name."""
+    import fitz
+    fn = span_font_name.lower().replace("-", "").replace(" ", "").replace("+", "")
+    # strip subset prefix like "2DE5IB"
+    fn = fn.split("+")[-1]
+
+    # Direct match
+    for key, path in SYSTEM_FONT_MAP.items():
+        if key in fn or fn in key:
+            if os.path.exists(path):
+                try:
+                    return fitz.Font(fontfile=path)
+                except Exception:
+                    pass
+
+    # Fuzzy: ArialMT → arial, ArialNarrow-Bold → arialnarrowbold
+    fn_simple = ''.join(c for c in fn if c.isalpha())
+    for key, path in SYSTEM_FONT_MAP.items():
+        key_simple = key.replace("-", "").replace(" ", "")
+        if key_simple in fn_simple or fn_simple in key_simple:
+            if os.path.exists(path):
+                try:
+                    return fitz.Font(fontfile=path)
+                except Exception:
+                    pass
+    return None
+
+
+def _extract_embedded_font(doc, page, span_font_name):
+    """Try to extract the embedded font bytes that match span_font_name."""
+    import fitz
+    try:
+        fonts = page.get_fonts(full=True)
+        for xref, ext, ftype, basefont, name, encoding, *_ in fonts:
+            clean_base = basefont.split("+")[-1].lower()
+            clean_span = span_font_name.split("+")[-1].lower()
+            if clean_span in clean_base or clean_base in clean_span:
+                if xref > 0:
+                    font_data = doc.extract_font(xref)
+                    content = font_data[3] if len(font_data) > 3 else b""
+                    if content:
+                        return fitz.Font(fontbuffer=content)
+    except Exception:
+        pass
+    return None
+
+
+def _insert_text_preserve_font(page, doc, point, text, span_font_name, font_size, color):
+    """Insert text using: 1) embedded font, 2) system font, 3) built-in fallback."""
+    import fitz
+
+    # 1. Try embedded font from PDF
+    font = _extract_embedded_font(doc, page, span_font_name)
+
+    # 2. Try system font
+    if not font:
+        font = _find_system_font(span_font_name)
+
+    if font:
+        try:
+            page.insert_text(point, text, font=font, fontsize=font_size, color=color)
+            return
+        except Exception:
+            pass
+
+    # 3. Fall back to MuPDF built-in fonts
+    fn = span_font_name.lower()
+    if "bold" in fn and ("italic" in fn or "oblique" in fn):
+        builtin = "hebi"
+    elif "bold" in fn:
+        builtin = "hebo"
+    elif "italic" in fn or "oblique" in fn:
+        builtin = "heit"
+    elif "times" in fn or "roman" in fn:
+        builtin = "tiro"
+    elif "courier" in fn or "mono" in fn:
+        builtin = "cour"
+    else:
+        builtin = "helv"
+
+    try:
+        page.insert_text(point, text, fontname=builtin, fontsize=font_size, color=color)
+    except Exception:
+        page.insert_text(point, text, fontsize=font_size, color=color)
+
+
 @app.route("/api/pdf-edit/replace", methods=["POST"])
 def pdf_edit_replace():
     """Replace text in the PDF at given bbox with new text, preserving font/size/color."""
@@ -1730,12 +1849,11 @@ def pdf_edit_replace():
     data = request.json
     session_id = data.get("session_id")
     page_num = data.get("page", 0)
-    old_text = data.get("old_text", "")
     new_text = data.get("new_text", "")
-    font_name = data.get("font", "helv")
+    font_name = data.get("font", "Helvetica")
     font_size = data.get("size", 12)
     color_int = data.get("color", 0)
-    bbox = data.get("bbox")  # [x0,y0,x1,y1] in PDF coords
+    bbox = data.get("bbox")
 
     s = pdf_sessions.get(session_id)
     if not s:
@@ -1744,51 +1862,21 @@ def pdf_edit_replace():
     doc = fitz.open(s["path"])
     page = doc[page_num]
 
-    # Convert color int to RGB tuple (0.0–1.0)
-    r = ((color_int >> 16) & 0xFF) / 255.0
-    g = ((color_int >> 8) & 0xFF) / 255.0
-    b = (color_int & 0xFF) / 255.0
+    color = (((color_int >> 16) & 0xFF) / 255.0,
+             ((color_int >> 8) & 0xFF) / 255.0,
+             (color_int & 0xFF) / 255.0)
 
     rect = fitz.Rect(bbox)
+    bg = _get_bg_color(page, rect)
 
-    # 1. Redact the original text area (fill with page background)
-    # Sample background color from a nearby pixel
-    page.add_redact_annot(rect, fill=(1, 1, 1))  # white by default
+    page.add_redact_annot(rect, fill=bg)
     page.apply_redactions()
 
-    # 2. Insert new text at same position
-    # Map common PDF font names to MuPDF builtins
-    font_map = {
-        "Helvetica": "helv", "Arial": "helv",
-        "Times-Roman": "tiro", "Times New Roman": "tiro",
-        "Courier": "cour", "Courier New": "cour",
-    }
-    mupdf_font = "helv"
-    for k, v in font_map.items():
-        if k.lower() in font_name.lower():
-            mupdf_font = v
-            break
-
-    # Try to use the embedded font first
-    try:
-        page.insert_text(
-            fitz.Point(rect.x0, rect.y1 - 1),
-            new_text,
-            fontname=mupdf_font,
-            fontsize=font_size,
-            color=(r, g, b),
-        )
-    except Exception:
-        page.insert_text(
-            fitz.Point(rect.x0, rect.y1 - 1),
-            new_text,
-            fontsize=font_size,
-            color=(r, g, b),
-        )
+    insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
+    _insert_text_preserve_font(page, doc, insert_pt, new_text, font_name, font_size, color)
 
     doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
     doc.close()
-
     return jsonify({"status": "ok"})
 
 
@@ -1833,54 +1921,41 @@ def pdf_edit_find_replace():
 
         pages_affected.append(pnum)
 
+        # Get text dict once per page for font extraction
+        blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]
+
         for rect in hits:
-            # Find font info for this hit by checking spans that intersect
-            font_name = "helv"
+            # Find font info for this hit
+            span_font = "Helvetica"
             font_size = 10.0
             color = (0, 0, 0)
-            blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]
+            found = False
             for block in blocks:
-                if block.get("type") != 0:
+                if block.get("type") != 0 or found:
                     continue
-                found = False
                 for line in block.get("lines", []):
                     for span in line.get("spans", []):
                         sr = fitz.Rect(span["bbox"])
                         if sr.intersects(rect):
                             font_size = span["size"]
-                            # Convert color int to RGB
                             c = span["color"]
                             color = (((c >> 16) & 0xFF) / 255.0,
                                      ((c >> 8) & 0xFF) / 255.0,
                                      (c & 0xFF) / 255.0)
-                            raw_font = span.get("font", "")
-                            # Map to built-in
-                            font_map = {
-                                "arial": "helv", "helvetica": "helv",
-                                "times": "tiro", "courier": "cour",
-                                "bold": "helv",
-                            }
-                            font_name = "helv"
-                            for k, v in font_map.items():
-                                if k in raw_font.lower():
-                                    font_name = v
-                                    break
+                            span_font = span.get("font", "Helvetica")
                             found = True
                             break
                     if found:
                         break
 
-            # Redact original text
-            page.add_redact_annot(rect, fill=(1, 1, 1))
+            # Sample background color, redact, then insert with embedded font
+            bg = _get_bg_color(page, rect)
+            page.add_redact_annot(rect, fill=bg)
             page.apply_redactions()
 
-            # Insert replacement at same baseline
             insert_pt = fitz.Point(rect.x0, rect.y1 - 1)
             try:
-                page.insert_text(insert_pt, replace_text,
-                                 fontname=font_name,
-                                 fontsize=font_size,
-                                 color=color)
+                _insert_text_preserve_font(page, doc, insert_pt, replace_text, span_font, font_size, color)
             except Exception:
                 page.insert_text(insert_pt, replace_text,
                                  fontsize=font_size,
