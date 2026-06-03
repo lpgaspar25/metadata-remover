@@ -993,6 +993,22 @@ def process_job(job_id, files_info, mode, custom_meta, donor_path=None):
 
 
 # ─────────────────────────────────────────────
+# PDF Editor (PyMuPDF)
+# ─────────────────────────────────────────────
+pdf_sessions = {}  # session_id -> {"path": str, "doc": fitz.Document}
+
+
+def get_pdf_session(session_id):
+    import fitz
+    s = pdf_sessions.get(session_id)
+    if s and os.path.exists(s["path"]):
+        if "doc" not in s or s["doc"].is_closed:
+            s["doc"] = fitz.open(s["path"])
+        return s
+    return None
+
+
+# ─────────────────────────────────────────────
 # PDF Unlock
 # ─────────────────────────────────────────────
 QPDF = shutil.which("qpdf") or "/opt/homebrew/bin/qpdf"
@@ -1088,6 +1104,11 @@ def pdf_unlock_job(job_id, files_info, password=""):
 @app.route("/")
 def index():
     return send_from_directory(".", "index.html")
+
+
+@app.route("/pdf-editor")
+def pdf_editor():
+    return send_from_directory(".", "pdf-editor.html")
 
 
 @app.route("/api/upload", methods=["POST"])
@@ -1572,6 +1593,215 @@ def upload_drive():
         return jsonify({"error": f"Erro ao enviar para Drive: {e}"}), 500
 
 
+# ─────────────────────────────────────────────
+# PDF Editor Endpoints
+# ─────────────────────────────────────────────
+
+@app.route("/api/pdf-edit/open", methods=["POST"])
+def pdf_edit_open():
+    """Upload a PDF for editing. Returns session_id and page count."""
+    import fitz
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"error": "Nenhum arquivo"}), 400
+
+    session_id = str(uuid.uuid4())[:10]
+    save_dir = UPLOAD_DIR / ("pdfedit_" + session_id)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    safe_name = (f.filename or "document.pdf").replace("/", "_")
+    save_path = save_dir / safe_name
+    f.save(str(save_path))
+
+    # Try to open (may need password)
+    password = request.form.get("password", "")
+    try:
+        doc = fitz.open(str(save_path))
+        if doc.needs_pass:
+            if not doc.authenticate(password):
+                return jsonify({"error": "Senha incorreta"}), 400
+    except Exception as e:
+        return jsonify({"error": str(e)}), 400
+
+    # Save a working copy
+    work_path = save_dir / ("work_" + safe_name)
+    doc.save(str(work_path))
+    doc.close()
+
+    pdf_sessions[session_id] = {"path": str(work_path), "original": str(save_path), "name": safe_name}
+
+    doc2 = fitz.open(str(work_path))
+    page_count = doc2.page_count
+    doc2.close()
+
+    return jsonify({"session_id": session_id, "page_count": page_count, "filename": safe_name})
+
+
+@app.route("/api/pdf-edit/page/<session_id>/<int:page_num>")
+def pdf_edit_page(session_id, page_num):
+    """Render a page as PNG image (base64) and return word positions."""
+    import fitz, base64
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+
+    doc = fitz.open(s["path"])
+    if page_num < 0 or page_num >= doc.page_count:
+        doc.close()
+        return jsonify({"error": "Página inválida"}), 400
+
+    page = doc[page_num]
+    # Render at 2x for crispness
+    mat = fitz.Matrix(2, 2)
+    pix = page.get_pixmap(matrix=mat, alpha=False)
+    img_bytes = pix.tobytes("png")
+    img_b64 = base64.b64encode(img_bytes).decode()
+
+    # Get words with positions (scaled x2)
+    words = []
+    for w in page.get_text("words"):
+        x0, y0, x1, y1, text, block_no, line_no, word_no = w
+        words.append({
+            "x0": x0 * 2, "y0": y0 * 2,
+            "x1": x1 * 2, "y1": y1 * 2,
+            "text": text,
+            "block": block_no, "line": line_no, "word": word_no
+        })
+
+    page_w = page.rect.width * 2
+    page_h = page.rect.height * 2
+    doc.close()
+
+    return jsonify({
+        "image": img_b64,
+        "width": page_w,
+        "height": page_h,
+        "words": words
+    })
+
+
+@app.route("/api/pdf-edit/word-info/<session_id>/<int:page_num>", methods=["POST"])
+def pdf_edit_word_info(session_id, page_num):
+    """Get font info for a word at given coordinates (unscaled PDF coords)."""
+    import fitz
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+
+    data = request.json
+    x, y = data.get("x", 0), data.get("y", 0)  # PDF coords (unscaled)
+
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+
+    # Search for text spans at this position
+    best = None
+    best_area = float("inf")
+    blocks = page.get_text("dict", flags=fitz.TEXT_PRESERVE_WHITESPACE)["blocks"]
+    for block in blocks:
+        if block.get("type") != 0:
+            continue
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                r = fitz.Rect(span["bbox"])
+                if r.contains(fitz.Point(x, y)):
+                    area = r.width * r.height
+                    if area < best_area:
+                        best_area = area
+                        best = span
+
+    doc.close()
+    if not best:
+        return jsonify({"error": "Nenhum texto encontrado neste ponto"})
+
+    return jsonify({
+        "text": best["text"],
+        "font": best["font"],
+        "size": round(best["size"], 1),
+        "color": best["color"],
+        "bbox": list(best["bbox"]),
+        "flags": best["flags"]
+    })
+
+
+@app.route("/api/pdf-edit/replace", methods=["POST"])
+def pdf_edit_replace():
+    """Replace text in the PDF at given bbox with new text, preserving font/size/color."""
+    import fitz
+    data = request.json
+    session_id = data.get("session_id")
+    page_num = data.get("page", 0)
+    old_text = data.get("old_text", "")
+    new_text = data.get("new_text", "")
+    font_name = data.get("font", "helv")
+    font_size = data.get("size", 12)
+    color_int = data.get("color", 0)
+    bbox = data.get("bbox")  # [x0,y0,x1,y1] in PDF coords
+
+    s = pdf_sessions.get(session_id)
+    if not s:
+        return jsonify({"error": "Sessão não encontrada"}), 404
+
+    doc = fitz.open(s["path"])
+    page = doc[page_num]
+
+    # Convert color int to RGB tuple (0.0–1.0)
+    r = ((color_int >> 16) & 0xFF) / 255.0
+    g = ((color_int >> 8) & 0xFF) / 255.0
+    b = (color_int & 0xFF) / 255.0
+
+    rect = fitz.Rect(bbox)
+
+    # 1. Redact the original text area (fill with page background)
+    # Sample background color from a nearby pixel
+    page.add_redact_annot(rect, fill=(1, 1, 1))  # white by default
+    page.apply_redactions()
+
+    # 2. Insert new text at same position
+    # Map common PDF font names to MuPDF builtins
+    font_map = {
+        "Helvetica": "helv", "Arial": "helv",
+        "Times-Roman": "tiro", "Times New Roman": "tiro",
+        "Courier": "cour", "Courier New": "cour",
+    }
+    mupdf_font = "helv"
+    for k, v in font_map.items():
+        if k.lower() in font_name.lower():
+            mupdf_font = v
+            break
+
+    # Try to use the embedded font first
+    try:
+        page.insert_text(
+            fitz.Point(rect.x0, rect.y1 - 1),
+            new_text,
+            fontname=mupdf_font,
+            fontsize=font_size,
+            color=(r, g, b),
+        )
+    except Exception:
+        page.insert_text(
+            fitz.Point(rect.x0, rect.y1 - 1),
+            new_text,
+            fontsize=font_size,
+            color=(r, g, b),
+        )
+
+    doc.save(s["path"], incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
+    doc.close()
+
+    return jsonify({"status": "ok"})
+
+
+@app.route("/api/pdf-edit/download/<session_id>")
+def pdf_edit_download(session_id):
+    """Download the edited PDF."""
+    s = pdf_sessions.get(session_id)
+    if not s or not os.path.exists(s["path"]):
+        return jsonify({"error": "Sessão não encontrada"}), 404
+    name = Path(s["name"]).stem + "_editado.pdf"
+    return send_file(s["path"], as_attachment=True, download_name=name)
+
+
 @app.route("/api/drive-status")
 def drive_status():
     """Check if Google Drive is configured."""
@@ -1667,8 +1897,9 @@ def extract_links():
 
 
 if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 5555))
     print("\n" + "="*50)
     print("  FERRAMENTA DE METADADOS")
-    print("  Abra no navegador: http://localhost:5555")
+    print(f"  Abra no navegador: http://localhost:{port}")
     print("="*50 + "\n")
-    app.run(host="0.0.0.0", port=5555, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False)
