@@ -906,6 +906,151 @@
     </div>
 </div>
 
+<!-- ══════════════════════════════════════════ -->
+<!-- COMPRIMIR & RENOMEAR IMAGENS -->
+<!-- ══════════════════════════════════════════ -->
+<div style="max-width:860px; margin:32px auto 0; padding:0 20px 32px;">
+    <div style="background:rgba(0,206,201,0.04); border:1.5px solid rgba(0,206,201,0.35); border-radius:16px; padding:28px;">
+        <h2 style="color:#00cec9; font-size:18px; margin-bottom:6px;">🗜️ Comprimir & Renomear Imagens</h2>
+        <p style="color:var(--text2); font-size:13px; margin-bottom:20px;">
+            Reduza o tamanho das imagens e renomeie em massa com padrão customizado — ex: <strong style="color:#00cec9;">black_gold Frente</strong>, <strong style="color:#00cec9;">black_gold Costas</strong>.
+        </p>
+
+        <!-- Drop zone -->
+        <div id="cmpDropZone" style="border:2px dashed rgba(0,206,201,0.5); border-radius:12px; padding:28px; text-align:center; cursor:pointer; transition:all .2s; margin-bottom:16px;"
+             onclick="document.getElementById('cmpFileInput').click()"
+             ondragover="event.preventDefault(); this.style.borderColor='#00cec9'"
+             ondragleave="this.style.borderColor='rgba(0,206,201,0.5)'"
+             ondrop="handleCmpDrop(event)">
+            <div style="font-size:32px; margin-bottom:8px;">🖼️</div>
+            <div style="color:#00cec9; font-weight:600; font-size:14px;">Clique ou arraste as imagens aqui</div>
+            <div style="color:var(--text2); font-size:12px; margin-top:4px;">JPG, PNG, WebP, HEIC, BMP, TIFF — múltiplos arquivos</div>
+        </div>
+        <input type="file" id="cmpFileInput" accept="image/*" multiple style="display:none" onchange="handleCmpFiles(this.files)">
+
+        <!-- Settings + File list (hidden until files loaded) -->
+        <div id="cmpMain" style="display:none;">
+
+            <!-- Compression settings -->
+            <div style="background:rgba(0,0,0,0.2); border-radius:10px; padding:18px; margin-bottom:16px;">
+                <div style="font-size:13px; font-weight:600; color:#00cec9; margin-bottom:14px; text-transform:uppercase; letter-spacing:.5px;">⚙️ Configurações de Compressão</div>
+
+                <!-- Quality slider -->
+                <div style="margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                        <label style="font-size:13px; color:var(--text2);">Qualidade da imagem</label>
+                        <span id="cmpQualityVal" style="color:#00cec9; font-weight:700; font-size:14px;">85%</span>
+                    </div>
+                    <input type="range" id="cmpQuality" min="1" max="100" value="85"
+                           oninput="document.getElementById('cmpQualityVal').textContent = this.value + '%'"
+                           style="width:100%; accent-color:#00cec9; cursor:pointer;">
+                    <div style="display:flex; justify-content:space-between; color:var(--text2); font-size:11px; margin-top:4px;">
+                        <span>1% — arquivo menor</span>
+                        <span>100% — qualidade máxima</span>
+                    </div>
+                </div>
+
+                <!-- Format + Dimensions -->
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; flex-wrap:wrap;">
+                    <div>
+                        <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:4px; text-transform:uppercase; letter-spacing:.5px;">Formato de Saída</label>
+                        <select id="cmpFormat" onchange="updateCmpPreviews()" style="width:100%; padding:8px 10px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.12); border-radius:8px; color:#fff; font-size:13px;">
+                            <option value="">Original</option>
+                            <option value="jpg">JPEG (.jpg)</option>
+                            <option value="webp">WebP (.webp)</option>
+                            <option value="png">PNG (.png)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:4px; text-transform:uppercase; letter-spacing:.5px;">Largura máx (px)</label>
+                        <input type="number" id="cmpMaxW" min="0" placeholder="0 = sem limite" style="width:100%; padding:8px 10px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.12); border-radius:8px; color:#fff; font-size:13px; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:4px; text-transform:uppercase; letter-spacing:.5px;">Altura máx (px)</label>
+                        <input type="number" id="cmpMaxH" min="0" placeholder="0 = sem limite" style="width:100%; padding:8px 10px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.12); border-radius:8px; color:#fff; font-size:13px; box-sizing:border-box;">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rename toggle -->
+            <div style="background:rgba(0,206,201,0.06); border:1.5px solid rgba(0,206,201,0.25); border-radius:10px; padding:16px; margin-bottom:16px;">
+                <label style="display:flex; align-items:center; gap:10px; cursor:pointer; font-size:14px; font-weight:600; color:#00cec9; user-select:none;">
+                    <input type="checkbox" id="cmpRenameToggle" onchange="toggleCmpRename()" style="width:16px; height:16px; accent-color:#00cec9;">
+                    Renomear em Massa
+                </label>
+                <p style="color:var(--text2); font-size:12px; margin-top:4px; margin-left:26px;">Padrão: Nome Base + Separador + Sufixo por arquivo → <em>black_gold Frente.jpg</em></p>
+
+                <!-- Rename panel -->
+                <div id="cmpRenamePanel" style="display:none; margin-top:16px;">
+                    <!-- Base + separator -->
+                    <div style="display:flex; gap:12px; align-items:flex-end; margin-bottom:14px; flex-wrap:wrap;">
+                        <div style="flex:2; min-width:150px;">
+                            <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:4px; text-transform:uppercase; letter-spacing:.5px;">Nome Base</label>
+                            <input type="text" id="cmpBaseName" placeholder="Ex: black_gold" oninput="updateCmpPreviews()"
+                                   style="width:100%; padding:9px 12px; background:rgba(0,206,201,0.08); border:1.5px solid rgba(0,206,201,0.45); border-radius:8px; color:#fff; font-size:14px; box-sizing:border-box;">
+                        </div>
+                        <div style="min-width:140px;">
+                            <label style="display:block; font-size:12px; color:var(--text2); margin-bottom:4px; text-transform:uppercase; letter-spacing:.5px;">Separador</label>
+                            <select id="cmpSeparator" onchange="updateCmpPreviews()"
+                                    style="width:100%; padding:9px 10px; background:rgba(255,255,255,0.06); border:1.5px solid rgba(255,255,255,0.12); border-radius:8px; color:#fff; font-size:13px;">
+                                <option value=" ">Espaço (  )</option>
+                                <option value="_">Underscore (_)</option>
+                                <option value="-">Hífen (-)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Suffix suggestion chips -->
+                    <div style="margin-bottom:12px;">
+                        <span style="color:var(--text2); font-size:12px; margin-right:6px;">Sugestões:</span>
+                        <div id="cmpChips" style="display:inline-flex; flex-wrap:wrap; gap:6px; margin-top:6px;">
+                        </div>
+                    </div>
+
+                    <!-- Per-file rename rows -->
+                    <div style="font-size:12px; color:var(--text2); margin-bottom:6px; text-transform:uppercase; letter-spacing:.4px;">Sufixo por Imagem</div>
+                    <div id="cmpRenameRows" style="display:flex; flex-direction:column; gap:6px; max-height:320px; overflow-y:auto; padding-right:4px;"></div>
+                </div>
+            </div>
+
+            <!-- File list -->
+            <div style="margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <span id="cmpFileCount" style="color:#00cec9; font-size:13px; font-weight:600;"></span>
+                    <button onclick="clearCmp()" style="padding:4px 12px; background:transparent; border:1px solid var(--border); border-radius:6px; color:var(--text2); font-size:11px; cursor:pointer;">Limpar</button>
+                </div>
+                <div id="cmpFileItems" style="display:flex; flex-direction:column; gap:4px; max-height:180px; overflow-y:auto;"></div>
+            </div>
+
+            <!-- Progress -->
+            <div id="cmpProgress" style="display:none; margin-bottom:16px;">
+                <div style="background:rgba(255,255,255,0.08); border-radius:8px; height:10px; overflow:hidden; margin-bottom:8px;">
+                    <div id="cmpProgressFill" style="height:100%; background:linear-gradient(90deg,#00cec9,#00b894); width:0%; transition:width .3s; border-radius:8px;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text2);">
+                    <span id="cmpProgressText">Comprimindo...</span>
+                    <span id="cmpProgressPct">0%</span>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div id="cmpResults" style="display:none; margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <span id="cmpResultTitle" style="color:#00b894; font-weight:600; font-size:14px;"></span>
+                    <button onclick="downloadAllCmp()" style="padding:7px 14px; background:#00cec9; border:none; border-radius:8px; color:#1a1a2e; font-size:12px; font-weight:700; cursor:pointer;">⬇ Baixar Todos (ZIP)</button>
+                </div>
+                <div id="cmpResultItems" style="display:flex; flex-direction:column; gap:6px; max-height:280px; overflow-y:auto;"></div>
+            </div>
+
+            <!-- Action -->
+            <button id="btnCompress" onclick="startCompress()"
+                    style="width:100%; padding:14px; background:#00cec9; border:none; border-radius:10px; color:#1a1a2e; font-size:15px; font-weight:700; cursor:pointer; transition:opacity .2s; letter-spacing:.3px;">
+                🗜️ Comprimir Imagens
+            </button>
+        </div>
+    </div>
+</div>
+
 <!-- Simple metadata modal (pre-processing) -->
 <div class="modal-overlay" id="metaModal">
     <div class="modal">
@@ -1605,6 +1750,266 @@
         const full = document.getElementById('donorMetaFull');
         const isHidden = full.style.display === 'none';
         full.style.display = isHidden ? 'block' : 'none';
+    }
+
+    // ─────────────────────────────────────────────
+    // Comprimir & Renomear Imagens
+    // ─────────────────────────────────────────────
+    let cmpFiles = [];
+    let cmpJobId = null;
+    let cmpJobInfo = [];
+    let cmpFocusedIdx = -1;
+
+    const CMP_SUGGESTIONS = [
+        'Frente', 'Costas', 'Lado', 'Lado Direito', 'Lado Esquerdo',
+        'Detalhe', 'Zoom', 'Etiqueta', 'Embalagem', 'Interior',
+        'Exterior', 'Principal', 'Vista Superior', 'Vista Inferior',
+        'Aberto', 'Fechado', 'Dobrado', 'Conjunto'
+    ];
+
+    function handleCmpDrop(e) {
+        e.preventDefault();
+        document.getElementById('cmpDropZone').style.borderColor = 'rgba(0,206,201,0.5)';
+        handleCmpFiles(e.dataTransfer.files);
+    }
+
+    async function handleCmpFiles(fileList) {
+        const imgs = Array.from(fileList).filter(f => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic|bmp|tiff?|gif)$/i.test(f.name));
+        if (!imgs.length) { alert('Selecione imagens.'); return; }
+        cmpFiles = [...cmpFiles, ...imgs];
+        renderCmpFileItems();
+
+        const formData = new FormData();
+        imgs.forEach(f => formData.append('files', f));
+        try {
+            const res = await fetch('/api/upload', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            cmpJobId = data.job_id;
+            cmpJobInfo = [...cmpJobInfo, ...data.files];
+            document.getElementById('cmpMain').style.display = 'block';
+            renderCmpFileItems();
+            renderCmpRenameRows();
+        } catch(e) {
+            alert('Erro ao carregar: ' + e.message);
+        }
+    }
+
+    function renderCmpFileItems() {
+        const el = document.getElementById('cmpFileItems');
+        const count = document.getElementById('cmpFileCount');
+        count.textContent = `${cmpFiles.length} imagem${cmpFiles.length !== 1 ? 'ns' : ''} carregada${cmpFiles.length !== 1 ? 's' : ''}`;
+        el.innerHTML = cmpFiles.map((f, i) => `
+            <div style="display:flex; align-items:center; gap:10px; padding:7px 12px; background:rgba(0,206,201,0.06); border-radius:8px; font-size:13px;">
+                <span style="font-size:16px;">🖼️</span>
+                <span style="flex:1; color:#dfe6e9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${f.name}</span>
+                <span style="color:var(--text2); font-size:11px; flex-shrink:0;">${(f.size/1024).toFixed(0)} KB</span>
+            </div>
+        `).join('');
+    }
+
+    function toggleCmpRename() {
+        const on = document.getElementById('cmpRenameToggle').checked;
+        document.getElementById('cmpRenamePanel').style.display = on ? 'block' : 'none';
+        if (on) {
+            renderCmpSuggestions();
+            renderCmpRenameRows();
+        }
+    }
+
+    function renderCmpSuggestions() {
+        const chips = document.getElementById('cmpChips');
+        chips.innerHTML = CMP_SUGGESTIONS.map(s =>
+            `<span onclick="applyCmpSuggestion('${s}')" style="padding:4px 10px; background:rgba(0,206,201,0.12); border:1px solid rgba(0,206,201,0.3); border-radius:20px; color:#00cec9; font-size:12px; cursor:pointer; transition:all .15s; user-select:none;" onmouseover="this.style.background='rgba(0,206,201,0.25)'" onmouseout="this.style.background='rgba(0,206,201,0.12)'">${s}</span>`
+        ).join('');
+    }
+
+    function applyCmpSuggestion(text) {
+        // Fill the focused input, or next empty one
+        const inputs = document.querySelectorAll('.cmp-suffix-input');
+        if (cmpFocusedIdx >= 0 && inputs[cmpFocusedIdx]) {
+            inputs[cmpFocusedIdx].value = text;
+            updateCmpPreviews();
+            return;
+        }
+        for (const inp of inputs) {
+            if (!inp.value.trim()) {
+                inp.value = text;
+                inp.focus();
+                updateCmpPreviews();
+                return;
+            }
+        }
+        // All filled — fill last focused or first
+        if (inputs.length) { inputs[0].value = text; updateCmpPreviews(); }
+    }
+
+    function renderCmpRenameRows() {
+        const container = document.getElementById('cmpRenameRows');
+        if (!container) return;
+        container.innerHTML = cmpFiles.map((f, i) => {
+            const preview = getCmpFinalName(f.name, '', '', ' ');
+            return `
+                <div style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.06);">
+                    <div style="font-size:12px; color:var(--text2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${f.name}">📄 ${f.name}</div>
+                    <div style="color:rgba(0,206,201,0.6); font-size:16px;">→</div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                        <input class="cmp-suffix-input" type="text" data-idx="${i}" placeholder="Sufixo (ex: Frente)"
+                               oninput="updateCmpPreviews()"
+                               onfocus="cmpFocusedIdx=${i}"
+                               style="width:100%; padding:6px 10px; background:rgba(0,206,201,0.08); border:1.5px solid rgba(0,206,201,0.35); border-radius:7px; color:#fff; font-size:13px; box-sizing:border-box; outline:none;">
+                        <div class="cmp-preview-${i}" style="font-size:11px; color:#00cec9; padding:2px 4px; min-height:16px; font-style:italic;"></div>
+                    </div>
+                </div>`;
+        }).join('');
+        updateCmpPreviews();
+    }
+
+    function getCmpFinalName(originalName, suffix, base, sep) {
+        const fmt = (document.getElementById('cmpFormat') || {}).value || '';
+        const extMap = { jpg: '.jpg', jpeg: '.jpg', webp: '.webp', png: '.png' };
+        const origExt = '.' + originalName.split('.').pop().toLowerCase();
+        const ext = fmt ? (extMap[fmt] || origExt) : origExt;
+        if (!base.trim() && !suffix.trim()) return '';
+        const stem = base.trim() ? (suffix.trim() ? base.trim() + sep + suffix.trim() : base.trim()) : suffix.trim();
+        return stem + ext;
+    }
+
+    function updateCmpPreviews() {
+        const base = (document.getElementById('cmpBaseName') || {}).value || '';
+        const sep = (document.getElementById('cmpSeparator') || {}).value || ' ';
+        const inputs = document.querySelectorAll('.cmp-suffix-input');
+        inputs.forEach((inp, i) => {
+            const previewEl = document.querySelector(`.cmp-preview-${i}`);
+            if (!previewEl) return;
+            const name = getCmpFinalName(cmpFiles[i]?.name || '', inp.value, base, sep);
+            previewEl.textContent = name ? '→ ' + name : '';
+        });
+    }
+
+    async function startCompress() {
+        if (!cmpJobId || !cmpJobInfo.length) return;
+        const btn = document.getElementById('btnCompress');
+        btn.disabled = true;
+        btn.textContent = '⏳ Comprimindo...';
+        document.getElementById('cmpProgress').style.display = 'block';
+        document.getElementById('cmpResults').style.display = 'none';
+
+        const quality = parseInt(document.getElementById('cmpQuality').value);
+        const format = document.getElementById('cmpFormat').value;
+        const maxW = parseInt(document.getElementById('cmpMaxW').value) || 0;
+        const maxH = parseInt(document.getElementById('cmpMaxH').value) || 0;
+
+        // Build renames map: {original_name: desired_stem_without_ext}
+        const renames = {};
+        const renameOn = document.getElementById('cmpRenameToggle').checked;
+        if (renameOn) {
+            const base = document.getElementById('cmpBaseName').value.trim();
+            const sep = document.getElementById('cmpSeparator').value;
+            const inputs = document.querySelectorAll('.cmp-suffix-input');
+            inputs.forEach((inp, i) => {
+                const f = cmpJobInfo[i];
+                if (!f) return;
+                const suffix = inp.value.trim();
+                const stem = base ? (suffix ? base + sep + suffix : base) : suffix;
+                if (stem) renames[f.name] = stem;
+            });
+        }
+
+        try {
+            const res = await fetch('/api/compress', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    job_id: cmpJobId,
+                    files: cmpJobInfo,
+                    quality, format,
+                    max_width: maxW, max_height: maxH,
+                    renames
+                })
+            });
+            const data = await res.json();
+            if (data.error) { alert(data.error); btn.disabled = false; btn.textContent = '🗜️ Comprimir Imagens'; return; }
+            cmpJobId = data.job_id;
+            pollCmpStatus();
+        } catch(e) {
+            alert('Erro: ' + e.message);
+            btn.disabled = false;
+            btn.textContent = '🗜️ Comprimir Imagens';
+        }
+    }
+
+    function pollCmpStatus() {
+        fetch(`/api/status/${cmpJobId}`)
+            .then(r => r.json())
+            .then(data => {
+                const total = data.total || 1;
+                const current = data.current || 0;
+                const pct = Math.round((current / total) * 100);
+                document.getElementById('cmpProgressFill').style.width = pct + '%';
+                document.getElementById('cmpProgressPct').textContent = pct + '%';
+                document.getElementById('cmpProgressText').textContent = `${current} de ${total} imagens comprimidas`;
+                if (data.status === 'done') {
+                    showCmpResults(data.results || []);
+                } else {
+                    setTimeout(pollCmpStatus, 500);
+                }
+            })
+            .catch(() => setTimeout(pollCmpStatus, 1000));
+    }
+
+    function showCmpResults(results) {
+        const btn = document.getElementById('btnCompress');
+        btn.disabled = false;
+        btn.textContent = '🗜️ Comprimir Imagens';
+        document.getElementById('cmpProgress').style.display = 'none';
+        document.getElementById('cmpResults').style.display = 'block';
+
+        const ok = results.filter(r => r.status === 'ok').length;
+        const fail = results.filter(r => r.status !== 'ok').length;
+        document.getElementById('cmpResultTitle').textContent =
+            `✅ ${ok} comprimida${ok !== 1 ? 's' : ''}${fail ? `  ❌ ${fail} falhou` : ''}`;
+
+        document.getElementById('cmpResultItems').innerHTML = results.map(r => {
+            if (r.status === 'ok') {
+                const savedKB = ((r.original_size - r.output_size) / 1024).toFixed(0);
+                return `
+                    <div style="display:flex; align-items:center; gap:10px; padding:9px 12px; background:rgba(0,184,148,0.1); border-radius:8px; font-size:13px; flex-wrap:wrap;">
+                        <span>✅</span>
+                        <span style="flex:1; color:#dfe6e9; min-width:120px;">${r.output}</span>
+                        <span style="color:#00cec9; font-size:11px; background:rgba(0,206,201,0.1); padding:2px 8px; border-radius:12px;">-${r.reduction} (${savedKB > 0 ? savedKB + ' KB menos' : 'sem redução'})</span>
+                        <span style="color:var(--text2); font-size:11px;">${(r.output_size/1024).toFixed(0)} KB</span>
+                        <a href="/api/download/${cmpJobId}/${encodeURIComponent(r.output)}" download style="color:#00cec9; font-size:12px; text-decoration:none; flex-shrink:0;">⬇ Baixar</a>
+                    </div>`;
+            } else {
+                return `
+                    <div style="display:flex; align-items:center; gap:10px; padding:9px 12px; background:rgba(225,112,85,0.1); border-radius:8px; font-size:13px;">
+                        <span>❌</span>
+                        <span style="flex:1; color:#dfe6e9;">${r.file}</span>
+                        <span style="color:#e17055; font-size:11px;">${r.error || 'Erro ao comprimir'}</span>
+                    </div>`;
+            }
+        }).join('');
+    }
+
+    function downloadAllCmp() {
+        window.location.href = `/api/download-all/${cmpJobId}`;
+    }
+
+    function clearCmp() {
+        cmpFiles = [];
+        cmpJobId = null;
+        cmpJobInfo = [];
+        cmpFocusedIdx = -1;
+        document.getElementById('cmpMain').style.display = 'none';
+        document.getElementById('cmpProgress').style.display = 'none';
+        document.getElementById('cmpResults').style.display = 'none';
+        document.getElementById('cmpRenameToggle').checked = false;
+        document.getElementById('cmpRenamePanel').style.display = 'none';
+        document.getElementById('cmpFileInput').value = '';
+        const btn = document.getElementById('btnCompress');
+        btn.disabled = false;
+        btn.textContent = '🗜️ Comprimir Imagens';
     }
 </script>
 

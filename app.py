@@ -1118,6 +1118,95 @@ def pdf_unlock_job(job_id, files_info, password=""):
 
 
 # ─────────────────────────────────────────────
+# Image Compression
+# ─────────────────────────────────────────────
+
+def compress_image_file(input_path, output_path_base, quality=85, max_w=0, max_h=0, output_fmt=""):
+    """Compress/resize an image. Returns the final output path (ext may change)."""
+    from PIL import Image
+
+    img = Image.open(input_path)
+    input_ext = Path(input_path).suffix.lower()
+
+    # Determine output format
+    fmt_map = {"jpg": "JPEG", "jpeg": "JPEG", "webp": "WEBP", "png": "PNG"}
+    if output_fmt:
+        out_fmt = fmt_map.get(output_fmt.lower().strip("."), "JPEG")
+        out_ext = ".jpg" if out_fmt == "JPEG" else ("." + output_fmt.lower().strip("."))
+    else:
+        out_fmt = fmt_map.get(input_ext.lstrip("."), "JPEG")
+        out_ext = input_ext if input_ext in (".jpg", ".jpeg", ".webp", ".png") else ".jpg"
+        if out_ext == ".jpeg":
+            out_ext = ".jpg"
+
+    # Convert mode for JPEG
+    if out_fmt == "JPEG" and img.mode not in ("RGB", "L"):
+        img = img.convert("RGB")
+
+    # Resize while preserving aspect ratio
+    if max_w or max_h:
+        mw = int(max_w) if max_w else 99999
+        mh = int(max_h) if max_h else 99999
+        img.thumbnail((mw, mh), Image.LANCZOS)
+
+    final_path = str(Path(output_path_base).with_suffix(out_ext))
+
+    if out_fmt == "JPEG":
+        img.save(final_path, "JPEG", quality=quality, optimize=True)
+    elif out_fmt == "WEBP":
+        img.save(final_path, "WEBP", quality=quality, method=6)
+    elif out_fmt == "PNG":
+        # Map quality 1-100 → compress_level 9-0
+        compress_level = max(0, min(9, int((100 - quality) / 11)))
+        img.save(final_path, "PNG", optimize=True, compress_level=compress_level)
+
+    return final_path
+
+
+def compress_job(job_id, files_info, quality, max_w, max_h, output_fmt, renames=None):
+    """Background job: compress images, optionally rename."""
+    job = jobs[job_id]
+    job["status"] = "processing"
+    results = []
+    out_dir = OUTPUT_DIR / job_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    renames = renames or {}
+    for i, finfo in enumerate(files_info):
+        job["current"] = i + 1
+        src = Path(finfo["path"])
+        orig_size = finfo.get("size", 0) or os.path.getsize(str(src))
+
+        # Custom name (without extension — extension added after compression)
+        custom_stem = renames.get(finfo["name"], "")
+        if custom_stem:
+            out_base = str(out_dir / custom_stem)
+        else:
+            out_base = str(out_dir / (src.stem + "_comprimido"))
+
+        try:
+            final_path = compress_image_file(str(src), out_base, quality, max_w, max_h, output_fmt)
+            new_size = os.path.getsize(final_path)
+            reduction = round((1 - new_size / max(orig_size, 1)) * 100, 1)
+
+            results.append({
+                "status": "ok",
+                "file": src.name,
+                "output": Path(final_path).name,
+                "original_size": orig_size,
+                "output_size": new_size,
+                "reduction": f"{reduction}%"
+            })
+        except Exception as e:
+            results.append({"status": "error", "file": src.name, "error": str(e)})
+
+        job["results"] = results
+
+    job["status"] = "done"
+    job["results"] = results
+
+
+# ─────────────────────────────────────────────
 # API Endpoints
 # ─────────────────────────────────────────────
 
@@ -1214,6 +1303,28 @@ def start_unlock_pdf():
     t.daemon = True
     t.start()
 
+    return jsonify({"job_id": job_id})
+
+
+@app.route("/api/compress", methods=["POST"])
+def start_compress():
+    """Start image compression + optional rename job."""
+    data = request.json
+    job_id = data.get("job_id") or str(uuid.uuid4())[:8]
+    files_info = data.get("files", [])
+    quality = max(1, min(100, int(data.get("quality", 85))))
+    max_w = int(data.get("max_width") or 0)
+    max_h = int(data.get("max_height") or 0)
+    output_fmt = (data.get("format") or "").lower().strip(".")
+    renames = data.get("renames", {})  # {original_filename: desired_stem_without_ext}
+
+    if not files_info:
+        return jsonify({"error": "Nenhum arquivo"}), 400
+
+    jobs[job_id] = {"status": "queued", "total": len(files_info), "current": 0, "results": []}
+    t = threading.Thread(target=compress_job, args=(job_id, files_info, quality, max_w, max_h, output_fmt, renames))
+    t.daemon = True
+    t.start()
     return jsonify({"job_id": job_id})
 
 
