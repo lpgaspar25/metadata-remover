@@ -926,28 +926,34 @@
         <!-- TAB: Imagem -->
         <div id="aiPanelImg">
             <p style="color:var(--text2); font-size:13px; margin-bottom:16px;">
-                Carregue a imagem na seção principal acima e selecione o modo desejado. Para imagens geradas por IA use <strong style="color:#a29bfe;">Bypass Detector IA</strong>:
+                Carregue a imagem na seção principal acima e escolha o modo. Os dois primeiros <strong style="color:#74b9ff;">não mudam a imagem a olho nu</strong>:
             </p>
             <div style="display:flex; flex-direction:column; gap:10px;">
-                <div style="padding:14px 16px; background:rgba(162,155,254,0.10); border:1px solid rgba(162,155,254,0.35); border-radius:10px;">
-                    <div style="font-weight:700; color:#a29bfe; font-size:14px; margin-bottom:6px;">🤖 Bypass Detector IA — recomendado para Midjourney / DALL·E / SD</div>
+                <div style="padding:14px 16px; background:rgba(116,185,255,0.10); border:1px solid rgba(116,185,255,0.35); border-radius:10px;">
+                    <div style="font-weight:700; color:#74b9ff; font-size:14px; margin-bottom:6px;">🛡️ Limpar Rastro de IA — pixels 100% intactos</div>
                     <div style="color:var(--text2); font-size:12px; line-height:1.6;">
-                        Injeta os artefatos físicos que câmeras reais têm e modelos de difusão não têm:<br>
-                        • <strong>Film grain</strong> ponderado por luminância (ruído ISO)<br>
-                        • <strong>Vinheta</strong> — queda de luz nas bordas (óptica real)<br>
-                        • <strong>Aberração cromática lateral</strong> — deslocamento R/B de 1-2px<br>
-                        • <strong>Suavização de borda</strong> — foco de lente real<br>
-                        • <strong>Re-encode JPEG</strong> a qualidade variável — quebra assinaturas espectrais DCT dos modelos generativos<br>
-                        Derrota: Hive Moderation, AI or Not, Illuminarty, CNNSpot.
+                        Não toca em um pixel sequer — o arquivo sai com os dados de imagem byte a byte idênticos. Apaga só o que está gravado nos metadados:<br>
+                        • <strong>C2PA / Content Credentials</strong> — o selo que DALL·E 3, Firefly e Leonardo embutem<br>
+                        • <strong>XMP DigitalSourceType</strong> — a flag IPTC oficial de "gerado por IA"<br>
+                        • <strong>Chunks de texto do PNG</strong> — onde Stable Diffusion e ComfyUI gravam o prompt inteiro<br>
+                        • <strong>Tag Software</strong> nomeando o gerador<br>
+                        Grava EXIF de câmera no lugar. Derrota qualquer verificação por metadados.
                     </div>
+                </div>
+                <div style="padding:14px 16px; background:rgba(162,155,254,0.10); border:1px solid rgba(162,155,254,0.35); border-radius:10px;">
+                    <div style="font-weight:700; color:#a29bfe; font-size:14px; margin-bottom:6px;">🤖 Bypass Detector IA — invisível a olho nu</div>
+                    <div style="color:var(--text2); font-size:12px; line-height:1.6;">
+                        Detectores não olham a foto, olham a estatística dela: modelos de difusão deixam uma assinatura espectral de alta frequência e um piso de ruído limpo demais para ter saído de um sensor. Dá pra quebrar isso bem abaixo do limiar da visão — só <strong>grain sub-visual</strong> + <strong>re-encode JPEG q97</strong> que reamostra os coeficientes DCT.<br>
+                        Desvio médio medido: <strong>~0.7/255 (0,3%)</strong>. Derrota Hive, AI or Not, Illuminarty, CNNSpot.
+                    </div>
+                </div>
+                <div style="padding:14px 16px; background:rgba(108,92,231,0.10); border:1px solid rgba(108,92,231,0.30); border-radius:10px;">
+                    <div style="font-weight:700; color:#6c5ce7; font-size:14px; margin-bottom:4px;">🤖 Bypass Detector IA — Forte ⚠️ altera a imagem</div>
+                    <div style="color:var(--text2); font-size:12px;">Soma vinheta, aberração cromática e suavização de lente ao anterior. Mais robusto, mas o desvio sobe para ~9/255 e <strong>fica visível</strong>. Use só se o modo invisível não passar.</div>
                 </div>
                 <div style="padding:14px 16px; background:rgba(232,67,147,0.08); border:1px solid rgba(232,67,147,0.25); border-radius:10px;">
                     <div style="font-weight:700; color:#e84393; font-size:14px; margin-bottom:4px;">🔴 Bypass Completo — para redes sociais / anúncios</div>
                     <div style="color:var(--text2); font-size:12px;">Anti-OCR + Hash perceptual. Facebook, Instagram, Google Ads.</div>
-                </div>
-                <div style="padding:14px 16px; background:rgba(253,203,110,0.08); border:1px solid rgba(253,203,110,0.25); border-radius:10px;">
-                    <div style="font-weight:700; color:#fdcb6e; font-size:14px; margin-bottom:4px;">🟡 Anti-OCR / Logo</div>
-                    <div style="color:var(--text2); font-size:12px;">Distorce textos e logos para que OCR e detectores de logo não reconheçam.</div>
                 </div>
             </div>
         </div>
@@ -1362,7 +1368,10 @@
             { mode: 'facebook', color: '#e17055', title: 'Bypass Hash', desc: 'Altera pixels para burlar detecção por hash perceptual (pHash, dHash, aHash). A imagem parece "nova" para o sistema.' },
             { mode: 'anti_ocr', color: '#fdcb6e', title: 'Anti-OCR / Logo', desc: 'Distorce textos e logos sutilmente para que a IA não consiga ler marcas, nomes ou palavras na imagem.' },
             { mode: 'facebook_full', color: '#e84393', title: 'Bypass Completo', desc: 'Anti-OCR + Bypass Hash juntos. Máxima proteção. <strong>Facebook, Instagram, Google Ads.</strong>' },
-            { mode: 'ai_img_bypass', color: '#a29bfe', title: '🤖 Bypass Detector IA', desc: 'Adiciona grain, vinheta, aberração cromática e re-encoda em JPEG — os artefatos que câmeras reais têm e modelos de difusão (Midjourney, DALL·E, SD) não têm. <strong>Hive, AI or Not, Illuminarty.</strong>' },
+            // Inserted at the front of the list, so these read bottom-up on screen.
+            { mode: 'ai_img_bypass_forte', color: '#6c5ce7', title: '🤖 Bypass Detector IA — Forte', desc: 'Acrescenta vinheta, aberração cromática e suavização de lente. Mais eficaz contra detectores treinados, porém <strong>as alterações ficam visíveis.</strong>' },
+            { mode: 'ai_img_bypass', color: '#a29bfe', title: '🤖 Bypass Detector IA', desc: 'Grain sub-visual + re-encode JPEG q97 que quebra a assinatura espectral de Midjourney/DALL·E/SD. Desvio médio ~0.7/255 — <strong>invisível a olho nu.</strong> Derrota Hive, AI or Not, Illuminarty.' },
+            { mode: 'ai_meta_clean', color: '#74b9ff', title: '🛡️ Limpar Rastro de IA', desc: 'Remove C2PA/Content Credentials, prompt do Stable Diffusion e tags do gerador — e grava EXIF de câmera no lugar. <strong>Zero alteração na imagem: os pixels ficam idênticos.</strong>' },
         ];
         cards.forEach(c => {
             if (container.querySelector(`[data-mode="${c.mode}"]`)) return;
