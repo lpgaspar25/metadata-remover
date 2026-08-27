@@ -1369,9 +1369,9 @@
             { mode: 'anti_ocr', color: '#fdcb6e', title: 'Anti-OCR / Logo', desc: 'Distorce textos e logos sutilmente para que a IA não consiga ler marcas, nomes ou palavras na imagem.' },
             { mode: 'facebook_full', color: '#e84393', title: 'Bypass Completo', desc: 'Anti-OCR + Bypass Hash juntos. Máxima proteção. <strong>Facebook, Instagram, Google Ads.</strong>' },
             // Inserted at the front of the list, so these read bottom-up on screen.
-            { mode: 'ai_img_bypass_forte', color: '#6c5ce7', title: '🤖 Bypass Detector IA — Forte', desc: 'Acrescenta vinheta, aberração cromática e suavização de lente. Mais eficaz contra detectores treinados, porém <strong>as alterações ficam visíveis.</strong>' },
-            { mode: 'ai_img_bypass', color: '#a29bfe', title: '🤖 Bypass Detector IA', desc: 'Grain sub-visual + re-encode JPEG q97 que quebra a assinatura espectral de Midjourney/DALL·E/SD. Desvio médio ~0.7/255 — <strong>invisível a olho nu.</strong> Derrota Hive, AI or Not, Illuminarty.' },
-            { mode: 'ai_meta_clean', color: '#74b9ff', title: '🛡️ Limpar Rastro de IA', desc: 'Remove C2PA/Content Credentials, prompt do Stable Diffusion e tags do gerador — e grava EXIF de câmera no lugar. <strong>Zero alteração na imagem: os pixels ficam idênticos.</strong>' },
+            { mode: 'ai_img_bypass_forte', color: '#6c5ce7', title: '🤖 Bypass Detector IA — Forte', desc: '📷 foto + 🎬 vídeo. Acrescenta vinheta, aberração cromática e suavização de lente (no vídeo: mais ruído e desvio de cor). Mais eficaz contra detectores treinados, porém <strong>as alterações ficam visíveis.</strong>' },
+            { mode: 'ai_img_bypass', color: '#a29bfe', title: '🤖 Bypass Detector IA', desc: '📷 foto + 🎬 vídeo. Grain sub-visual + re-encode (JPEG q97 na foto, CRF 15-17 no vídeo) que quebra a assinatura espectral de Midjourney/DALL·E/SD/Sora. Foto: desvio médio ~0.7/255 — <strong>invisível a olho nu.</strong>' },
+            { mode: 'ai_meta_clean', color: '#74b9ff', title: '🛡️ Limpar Rastro de IA', desc: '📷 foto + 🎬 vídeo. Remove C2PA/Content Credentials, prompt do Stable Diffusion e tags do gerador — e grava dados de câmera no lugar. <strong>Zero alteração: os pixels saem byte a byte idênticos.</strong>' },
         ];
         cards.forEach(c => {
             if (container.querySelector(`[data-mode="${c.mode}"]`)) return;

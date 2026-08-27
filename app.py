@@ -1137,6 +1137,15 @@ def process_job(job_id, files_info, mode, custom_meta, donor_path=None):
                         res = copy_metadata_from_donor(donor_path, str(src), str(out_path))
                     else:
                         res = {"status": "error", "action": "copy_meta", "error": "Doador não encontrado"}
+                elif mode == "ai_meta_clean":
+                    res = _apply_ai_meta_clean_video(str(src), str(out_path))
+                elif mode in ("ai_img_bypass", "ai_img_bypass_forte"):
+                    res = process_video_ai_bypass(
+                        str(src), str(out_path),
+                        "forte" if mode.endswith("_forte") else "invisivel")
+                elif mode in ("anti_ocr", "facebook_full"):
+                    res = {"status": "skipped",
+                           "msg": "Modo disponível apenas para imagens"}
                 elif mode == "facebook":
                     # For videos, facebook mode strips all metadata
                     res = process_video(str(src), str(out_path), "remove", None)
@@ -1302,20 +1311,75 @@ def pdf_unlock_job(job_id, files_info, password=""):
 # Video AI Bypass
 # ─────────────────────────────────────────────
 
-def process_video_ai_bypass(input_path, output_path):
-    """Re-encode video with subtle noise/grain to confuse AI video detectors.
-    Targets statistical fingerprints, frequency-domain artifacts, and temporal patterns
-    left by generative models (Sora, Runway, Kling, etc.)."""
-    noise = random.randint(3, 8)
-    sat = random.uniform(0.97, 1.03)
-    bright = random.uniform(-0.03, 0.03)
-    crf = random.randint(17, 24)
-    # Noise (temporal+spatial) + subtle hue/saturation shift + micro-sharpness variation
-    vf = (
-        f"noise=alls={noise}:allf=t+u,"
-        f"hue=s={sat:.3f}:b={bright:.3f},"
-        f"unsharp=3:3:{random.uniform(-0.2,0.3):.2f}"
-    )
+def _apply_ai_meta_clean_video(input_path, output_path):
+    """Erase AI-generation traces from a video without re-encoding a frame.
+
+    ffmpeg copies the encoded streams verbatim (-c copy), so the picture data
+    comes out bit-identical; only the container metadata is rewritten. This is
+    the video counterpart of _apply_ai_meta_clean.
+    """
+    markers = _detect_ai_markers(input_path)
+    date_str, dt = random_date()
+    camera = random.choice(CAMERAS)
+    iso_date = dt.strftime("%Y-%m-%dT%H:%M:%S")
+
+    # ffmpeg drops every existing tag and sets the date atoms consistently.
+    cmd = [
+        FFMPEG, "-i", str(input_path), "-map", "0",
+        "-map_metadata", "-1", "-c", "copy",
+        "-metadata", f"creation_time={iso_date}",
+        "-y", str(output_path)
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        return {"status": "error", "action": "ai_meta_clean", "msg": r.stderr[-300:]}
+
+    # The mov muxer silently drops make/model, and stamps its own Encoder tag
+    # that gives the processing away. exiftool writes the camera identity into
+    # the QuickTime atoms properly — still without touching the streams.
+    subprocess.run([
+        EXIFTOOL,
+        f"-QuickTime:Make={camera.split()[0]}",
+        f"-QuickTime:Model={camera}",
+        f"-QuickTime:Software={random.choice(SOFTWARE_LIST)}",
+        "-Encoder=",
+        "-overwrite_original", str(output_path),
+    ], capture_output=True, text=True, timeout=120)
+
+    return {
+        "status": "ok", "action": "ai_meta_clean",
+        "pixels": "intactos — streams copiados sem recodificar",
+        "ai_markers_found": ", ".join(markers) if markers else "nenhum",
+        "marker_count": len(markers),
+        "new_camera": camera, "new_date": date_str[:10],
+    }
+
+
+def process_video_ai_bypass(input_path, output_path, level="invisivel"):
+    """Break the fingerprints generative video models leave (Sora, Runway,
+    Kling, Veo): frequency-domain artifacts and temporal noise patterns too
+    regular to have come off a sensor.
+
+    Unlike a photo there is no lossless path here — touching pixels in a video
+    means re-encoding it. At "invisivel" the grain sits near the noise floor
+    and the CRF is low enough to be visually lossless; "forte" adds the hue
+    shift and micro-sharpening, which do become visible.
+    """
+    if level == "forte":
+        noise = random.randint(3, 8)
+        crf = random.randint(17, 24)
+        sat = random.uniform(0.97, 1.03)
+        vf = (
+            f"noise=alls={noise}:allf=t+u,"
+            f"hue=s={sat:.3f}:b={random.uniform(-0.03, 0.03):.3f},"
+            f"unsharp=3:3:{random.uniform(-0.2, 0.3):.2f}"
+        )
+    else:
+        noise = random.randint(2, 3)
+        crf = random.randint(15, 17)
+        sat = 1.0
+        vf = f"noise=alls={noise}:allf=t+u"
+
     cmd = [
         FFMPEG, "-i", str(input_path),
         "-vf", vf,
@@ -1329,7 +1393,7 @@ def process_video_ai_bypass(input_path, output_path):
         return {"status": "error", "msg": r.stderr[-300:]}
     return {
         "status": "ok", "action": "video_ai_bypass",
-        "noise": noise, "crf": crf, "sat": f"{sat:.3f}"
+        "nivel": level, "noise": noise, "crf": crf, "sat": f"{sat:.3f}"
     }
 
 
