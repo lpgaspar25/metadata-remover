@@ -1118,6 +1118,125 @@ def pdf_unlock_job(job_id, files_info, password=""):
 
 
 # ─────────────────────────────────────────────
+# Video AI Bypass
+# ─────────────────────────────────────────────
+
+def process_video_ai_bypass(input_path, output_path):
+    """Re-encode video with subtle noise/grain to confuse AI video detectors.
+    Targets statistical fingerprints, frequency-domain artifacts, and temporal patterns
+    left by generative models (Sora, Runway, Kling, etc.)."""
+    noise = random.randint(3, 8)
+    sat = random.uniform(0.97, 1.03)
+    bright = random.uniform(-0.03, 0.03)
+    crf = random.randint(17, 24)
+    # Noise (temporal+spatial) + subtle hue/saturation shift + micro-sharpness variation
+    vf = (
+        f"noise=alls={noise}:allf=t+u,"
+        f"hue=s={sat:.3f}:b={bright:.3f},"
+        f"unsharp=3:3:{random.uniform(-0.2,0.3):.2f}"
+    )
+    cmd = [
+        FFMPEG, "-i", str(input_path),
+        "-vf", vf,
+        "-c:v", "libx264", "-crf", str(crf), "-preset", "medium",
+        "-c:a", "copy",
+        "-map_metadata", "-1",
+        "-y", str(output_path)
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        return {"status": "error", "msg": r.stderr[-300:]}
+    return {
+        "status": "ok", "action": "video_ai_bypass",
+        "noise": noise, "crf": crf, "sat": f"{sat:.3f}"
+    }
+
+
+def video_bypass_job(job_id, files_info):
+    job = jobs[job_id]
+    job["status"] = "processing"
+    results = []
+    out_dir = OUTPUT_DIR / job_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    for i, finfo in enumerate(files_info):
+        job["current"] = i + 1
+        src = Path(finfo["path"])
+        out_name = src.stem + "_bypass.mp4"
+        out_path = out_dir / out_name
+        try:
+            res = process_video_ai_bypass(str(src), str(out_path))
+            res["file"] = src.name
+            res["output"] = out_name
+            res["original_size"] = finfo.get("size", 0)
+            res["output_size"] = os.path.getsize(str(out_path)) if out_path.exists() else 0
+        except Exception as e:
+            res = {"status": "error", "file": src.name, "error": str(e)}
+        results.append(res)
+        job["results"] = results
+
+    job["status"] = "done"
+    job["results"] = results
+
+
+# ─────────────────────────────────────────────
+# Text AI Humanizer
+# ─────────────────────────────────────────────
+
+def humanize_text_with_claude(text, style="balanced"):
+    """Use Anthropic API to rewrite text in a natural human style."""
+    api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+    if not api_key:
+        raise ValueError("ANTHROPIC_API_KEY não configurada no .env")
+
+    import urllib.request as _req
+    import json as _json
+
+    style_instructions = {
+        "casual": "Tom casual, conversacional, como alguém falando com um amigo. Use contrações, gírias sutis e linguagem do dia a dia.",
+        "balanced": "Tom equilibrado: natural e fluente, nem muito formal nem muito casual. Lembra um profissional escrevendo com naturalidade.",
+        "formal": "Tom formal mas humano: como um especialista que escreve com clareza sem ser robótico. Evite linguagem de IA.",
+    }
+
+    prompt = f"""Reescreva o texto abaixo para soar completamente humano e natural, sem marcas de IA.
+
+Estilo: {style_instructions.get(style, style_instructions['balanced'])}
+
+Regras obrigatórias:
+- Varie o comprimento das frases (misture curtas e longas)
+- Use conectivos naturais e transições variadas
+- Adicione opiniões sutis, incertezas ou nuances pessoais quando couber
+- Evite padrões repetitivos ou frases excessivamente perfeitas
+- Preserve 100% das informações, dados e argumentos originais
+- Mantenha o mesmo idioma do texto original
+- Retorne APENAS o texto reescrito, sem comentários ou explicações
+
+TEXTO ORIGINAL:
+{text}"""
+
+    payload = _json.dumps({
+        "model": "claude-sonnet-4-20250514",
+        "max_tokens": 4096,
+        "messages": [{"role": "user", "content": prompt}]
+    }).encode()
+
+    req = _req.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=payload,
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        method="POST"
+    )
+    with _req.urlopen(req, timeout=60) as resp:
+        data = _json.loads(resp.read())
+
+    return data["content"][0]["text"]
+
+
+# ─────────────────────────────────────────────
 # Image Compression
 # ─────────────────────────────────────────────
 
@@ -1326,6 +1445,46 @@ def start_compress():
     t.daemon = True
     t.start()
     return jsonify({"job_id": job_id})
+
+
+@app.route("/api/video-bypass", methods=["POST"])
+def start_video_bypass():
+    """Start AI-bypass re-encode for videos."""
+    data = request.json
+    job_id = data.get("job_id") or str(uuid.uuid4())[:8]
+    files_info = data.get("files", [])
+    if not files_info:
+        return jsonify({"error": "Nenhum arquivo"}), 400
+    jobs[job_id] = {"status": "queued", "total": len(files_info), "current": 0, "results": []}
+    t = threading.Thread(target=video_bypass_job, args=(job_id, files_info))
+    t.daemon = True
+    t.start()
+    return jsonify({"job_id": job_id})
+
+
+@app.route("/api/humanize-text", methods=["POST"])
+def api_humanize_text():
+    """Humanize AI-generated text using Claude API."""
+    data = request.json
+    text = (data.get("text") or "").strip()
+    style = data.get("style", "balanced")
+    if not text:
+        return jsonify({"error": "Texto vazio"}), 400
+    if len(text) > 50000:
+        return jsonify({"error": "Texto muito longo (máx 50.000 caracteres)"}), 400
+    try:
+        result = humanize_text_with_claude(text, style)
+        return jsonify({
+            "result": result,
+            "original_chars": len(text),
+            "result_chars": len(result),
+            "original_words": len(text.split()),
+            "result_words": len(result.split()),
+        })
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 500
+    except Exception as e:
+        return jsonify({"error": f"Erro na API: {str(e)[:200]}"}), 500
 
 
 @app.route("/api/upload-donor", methods=["POST"])

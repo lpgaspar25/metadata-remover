@@ -907,6 +907,141 @@
 </div>
 
 <!-- ══════════════════════════════════════════ -->
+<!-- REMOVER MARCAS DE IA -->
+<!-- ══════════════════════════════════════════ -->
+<div style="max-width:860px; margin:32px auto 0; padding:0 20px;">
+    <div style="background:rgba(232,67,147,0.04); border:1.5px solid rgba(232,67,147,0.4); border-radius:16px; padding:28px;">
+        <h2 style="color:#e84393; font-size:18px; margin-bottom:6px;">🤖 Remover Marcas de IA</h2>
+        <p style="color:var(--text2); font-size:13px; margin-bottom:20px;">
+            Burla detectores de conteúdo gerado por IA em imagens, vídeos e textos.
+        </p>
+
+        <!-- Tabs -->
+        <div style="display:flex; gap:4px; margin-bottom:20px; background:rgba(0,0,0,0.25); border-radius:10px; padding:4px;">
+            <button onclick="switchAiTab('img')" id="aiTabImg" style="flex:1; padding:9px; border:none; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; background:rgba(232,67,147,0.25); color:#e84393; transition:all .2s;">🖼️ Imagem</button>
+            <button onclick="switchAiTab('vid')" id="aiTabVid" style="flex:1; padding:9px; border:none; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; background:transparent; color:var(--text2); transition:all .2s;">🎬 Vídeo</button>
+            <button onclick="switchAiTab('txt')" id="aiTabTxt" style="flex:1; padding:9px; border:none; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; background:transparent; color:var(--text2); transition:all .2s;">📝 Texto</button>
+        </div>
+
+        <!-- TAB: Imagem -->
+        <div id="aiPanelImg">
+            <p style="color:var(--text2); font-size:13px; margin-bottom:16px;">Use as opções na seção principal acima. As mais eficazes:</p>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+                <div style="padding:14px 16px; background:rgba(232,67,147,0.08); border:1px solid rgba(232,67,147,0.25); border-radius:10px;">
+                    <div style="font-weight:700; color:#e84393; font-size:14px; margin-bottom:4px;">🔴 Bypass Completo</div>
+                    <div style="color:var(--text2); font-size:12px;">Anti-OCR + Bypass de Hash perceptual juntos. Confunde detectores de imagem gerada por IA (Hive, Illuminarty, AI or Not). Carregue a imagem acima e selecione "Bypass Completo".</div>
+                </div>
+                <div style="padding:14px 16px; background:rgba(253,203,110,0.08); border:1px solid rgba(253,203,110,0.25); border-radius:10px;">
+                    <div style="font-weight:700; color:#fdcb6e; font-size:14px; margin-bottom:4px;">🟡 Anti-OCR / Logo</div>
+                    <div style="color:var(--text2); font-size:12px;">Distorce micro-padrões que redes convolucionais usam para identificar logos e textos gerados por IA.</div>
+                </div>
+                <div style="padding:14px 16px; background:rgba(225,112,85,0.08); border:1px solid rgba(225,112,85,0.25); border-radius:10px;">
+                    <div style="font-weight:700; color:#e17055; font-size:14px; margin-bottom:4px;">🟠 Bypass Hash</div>
+                    <div style="color:var(--text2); font-size:12px;">Altera pHash/dHash/aHash/wHash para que detectores baseados em assinatura perceptual não reconheçam a imagem.</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB: Vídeo -->
+        <div id="aiPanelVid" style="display:none;">
+            <p style="color:var(--text2); font-size:13px; margin-bottom:16px;">
+                Re-encoda o vídeo com ruído temporal, grain e variação de cor para confundir detectores de vídeo gerado por IA (Sora, Runway, Kling).
+                Mantém a qualidade visual mas elimina as assinaturas estatísticas de modelos generativos.
+            </p>
+
+            <!-- Upload zone -->
+            <div id="vidBypassDropZone" style="border:2px dashed rgba(232,67,147,0.5); border-radius:12px; padding:24px; text-align:center; cursor:pointer; margin-bottom:16px; transition:all .2s;"
+                 onclick="document.getElementById('vidBypassInput').click()"
+                 ondragover="event.preventDefault(); this.style.borderColor='#e84393'"
+                 ondragleave="this.style.borderColor='rgba(232,67,147,0.5)'"
+                 ondrop="handleVidBypassDrop(event)">
+                <div style="font-size:28px; margin-bottom:6px;">🎬</div>
+                <div style="color:#e84393; font-weight:600; font-size:14px;">Clique ou arraste os vídeos aqui</div>
+                <div style="color:var(--text2); font-size:12px; margin-top:4px;">MP4, MOV, AVI, MKV, WebM — múltiplos arquivos</div>
+            </div>
+            <input type="file" id="vidBypassInput" accept="video/*,.mp4,.mov,.avi,.mkv,.webm" multiple style="display:none" onchange="handleVidBypassFiles(this.files)">
+
+            <!-- File list -->
+            <div id="vidBypassFileList" style="display:none; margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                    <span id="vidBypassCount" style="color:#e84393; font-size:13px; font-weight:600;"></span>
+                    <button onclick="clearVidBypass()" style="padding:4px 12px; background:transparent; border:1px solid var(--border); border-radius:6px; color:var(--text2); font-size:11px; cursor:pointer;">Limpar</button>
+                </div>
+                <div id="vidBypassItems" style="display:flex; flex-direction:column; gap:4px; max-height:160px; overflow-y:auto;"></div>
+            </div>
+
+            <!-- Progress -->
+            <div id="vidBypassProgress" style="display:none; margin-bottom:16px;">
+                <div style="background:rgba(255,255,255,0.08); border-radius:8px; height:10px; overflow:hidden; margin-bottom:8px;">
+                    <div id="vidBypassProgressFill" style="height:100%; background:linear-gradient(90deg,#e84393,#fd79a8); width:0%; transition:width .3s; border-radius:8px;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text2);">
+                    <span id="vidBypassProgressText">Processando...</span>
+                    <span id="vidBypassProgressPct">0%</span>
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div id="vidBypassResults" style="display:none; margin-bottom:16px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                    <span id="vidBypassResultTitle" style="color:#00b894; font-weight:600; font-size:14px;"></span>
+                    <button onclick="downloadAllVidBypass()" style="padding:7px 14px; background:#e84393; border:none; border-radius:8px; color:white; font-size:12px; font-weight:700; cursor:pointer;">⬇ Baixar Todos (ZIP)</button>
+                </div>
+                <div id="vidBypassResultItems" style="display:flex; flex-direction:column; gap:6px; max-height:200px; overflow-y:auto;"></div>
+            </div>
+
+            <button id="btnVidBypass" onclick="startVidBypass()" disabled
+                    style="width:100%; padding:13px; background:#e84393; border:none; border-radius:10px; color:white; font-size:15px; font-weight:700; cursor:pointer; opacity:.5; transition:all .2s;">
+                🤖 Aplicar Bypass de IA
+            </button>
+        </div>
+
+        <!-- TAB: Texto -->
+        <div id="aiPanelTxt" style="display:none;">
+            <p style="color:var(--text2); font-size:13px; margin-bottom:16px;">
+                Reescreve o texto usando IA para soar 100% humano — aumenta perplexidade e burstiness que detectores como GPTZero, Originality.ai e ZeroGPT analisam.
+            </p>
+
+            <!-- Style selector -->
+            <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+                <button onclick="setTxtStyle(this,'casual')" class="txt-style-btn" style="padding:7px 14px; border:1.5px solid rgba(232,67,147,0.35); border-radius:8px; background:transparent; color:var(--text2); font-size:13px; cursor:pointer; transition:all .2s;">😊 Casual</button>
+                <button onclick="setTxtStyle(this,'balanced')" class="txt-style-btn" style="padding:7px 14px; border:1.5px solid rgba(232,67,147,0.7); border-radius:8px; background:rgba(232,67,147,0.15); color:#e84393; font-size:13px; font-weight:600; cursor:pointer; transition:all .2s;">⚖️ Equilibrado</button>
+                <button onclick="setTxtStyle(this,'formal')" class="txt-style-btn" style="padding:7px 14px; border:1.5px solid rgba(232,67,147,0.35); border-radius:8px; background:transparent; color:var(--text2); font-size:13px; cursor:pointer; transition:all .2s;">💼 Formal</button>
+            </div>
+
+            <!-- Input textarea -->
+            <div style="margin-bottom:12px;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+                    <label style="font-size:12px; color:var(--text2); text-transform:uppercase; letter-spacing:.5px;">Texto Original</label>
+                    <span id="txtCharCount" style="font-size:11px; color:var(--text2);">0 / 50.000 chars</span>
+                </div>
+                <textarea id="txtInput" placeholder="Cole aqui o texto gerado por IA que deseja humanizar..."
+                          oninput="document.getElementById('txtCharCount').textContent = this.value.length + ' / 50.000 chars'"
+                          style="width:100%; height:180px; padding:12px; background:rgba(0,0,0,0.25); border:1.5px solid rgba(232,67,147,0.3); border-radius:10px; color:#fff; font-size:13px; resize:vertical; box-sizing:border-box; font-family:inherit; line-height:1.6; outline:none;"></textarea>
+            </div>
+
+            <button id="btnHumanize" onclick="startHumanize()"
+                    style="width:100%; padding:13px; background:#e84393; border:none; border-radius:10px; color:white; font-size:15px; font-weight:700; cursor:pointer; margin-bottom:16px; transition:opacity .2s;">
+                ✨ Humanizar Texto
+            </button>
+
+            <!-- Output -->
+            <div id="txtOutput" style="display:none;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+                    <label style="font-size:12px; color:var(--text2); text-transform:uppercase; letter-spacing:.5px;">Resultado Humanizado</label>
+                    <div style="display:flex; gap:8px;">
+                        <span id="txtDiffBadge" style="font-size:11px; padding:3px 10px; border-radius:12px; background:rgba(0,184,148,0.15); color:#00b894;"></span>
+                        <button onclick="copyTxtResult()" style="padding:5px 12px; background:rgba(232,67,147,0.2); border:1px solid rgba(232,67,147,0.4); border-radius:6px; color:#e84393; font-size:12px; font-weight:600; cursor:pointer;">📋 Copiar</button>
+                    </div>
+                </div>
+                <textarea id="txtResult" readonly
+                          style="width:100%; height:180px; padding:12px; background:rgba(0,184,148,0.04); border:1.5px solid rgba(0,184,148,0.3); border-radius:10px; color:#dfe6e9; font-size:13px; resize:vertical; box-sizing:border-box; font-family:inherit; line-height:1.6; outline:none;"></textarea>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════════════════════════════ -->
 <!-- COMPRIMIR & RENOMEAR IMAGENS -->
 <!-- ══════════════════════════════════════════ -->
 <div style="max-width:860px; margin:32px auto 0; padding:0 20px 32px;">
@@ -1750,6 +1885,168 @@
         const full = document.getElementById('donorMetaFull');
         const isHidden = full.style.display === 'none';
         full.style.display = isHidden ? 'block' : 'none';
+    }
+
+    // ─────────────────────────────────────────────
+    // Remover Marcas de IA
+    // ─────────────────────────────────────────────
+
+    function switchAiTab(tab) {
+        ['img','vid','txt'].forEach(t => {
+            document.getElementById('aiPanel' + t.charAt(0).toUpperCase() + t.slice(1)).style.display = (t === tab) ? 'block' : 'none';
+            const btn = document.getElementById('aiTab' + t.charAt(0).toUpperCase() + t.slice(1));
+            btn.style.background = t === tab ? 'rgba(232,67,147,0.25)' : 'transparent';
+            btn.style.color = t === tab ? '#e84393' : 'var(--text2)';
+        });
+    }
+
+    // ── Video Bypass ──
+    let vidBypassFiles = [];
+    let vidBypassJobId = null;
+    let vidBypassJobInfo = [];
+
+    function handleVidBypassDrop(e) {
+        e.preventDefault();
+        document.getElementById('vidBypassDropZone').style.borderColor = 'rgba(232,67,147,0.5)';
+        handleVidBypassFiles(e.dataTransfer.files);
+    }
+
+    async function handleVidBypassFiles(fileList) {
+        const vids = Array.from(fileList).filter(f => /\.(mp4|mov|avi|mkv|webm|m4v|wmv|flv|3gp)$/i.test(f.name));
+        if (!vids.length) { alert('Selecione arquivos de vídeo.'); return; }
+        vidBypassFiles = [...vidBypassFiles, ...vids];
+        renderVidBypassItems();
+
+        const formData = new FormData();
+        vids.forEach(f => formData.append('files', f));
+        try {
+            const res = await fetch('/api/upload', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.error) { alert(data.error); return; }
+            vidBypassJobId = data.job_id;
+            vidBypassJobInfo = [...vidBypassJobInfo, ...data.files];
+            document.getElementById('btnVidBypass').disabled = false;
+            document.getElementById('btnVidBypass').style.opacity = '1';
+        } catch(e) { alert('Erro: ' + e.message); }
+    }
+
+    function renderVidBypassItems() {
+        const list = document.getElementById('vidBypassFileList');
+        const items = document.getElementById('vidBypassItems');
+        const count = document.getElementById('vidBypassCount');
+        list.style.display = 'block';
+        count.textContent = `${vidBypassFiles.length} vídeo${vidBypassFiles.length !== 1 ? 's' : ''} carregado${vidBypassFiles.length !== 1 ? 's' : ''}`;
+        items.innerHTML = vidBypassFiles.map(f => `
+            <div style="display:flex; align-items:center; gap:10px; padding:7px 12px; background:rgba(232,67,147,0.06); border-radius:8px; font-size:13px;">
+                <span>🎬</span>
+                <span style="flex:1; color:#dfe6e9; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${f.name}</span>
+                <span style="color:var(--text2); font-size:11px;">${(f.size/1024/1024).toFixed(1)} MB</span>
+            </div>`).join('');
+    }
+
+    async function startVidBypass() {
+        if (!vidBypassJobId || !vidBypassJobInfo.length) return;
+        const btn = document.getElementById('btnVidBypass');
+        btn.disabled = true; btn.textContent = '⏳ Processando...';
+        document.getElementById('vidBypassProgress').style.display = 'block';
+        document.getElementById('vidBypassResults').style.display = 'none';
+        try {
+            const res = await fetch('/api/video-bypass', {
+                method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ job_id: vidBypassJobId, files: vidBypassJobInfo })
+            });
+            const data = await res.json();
+            if (data.error) { alert(data.error); btn.disabled=false; btn.textContent='🤖 Aplicar Bypass de IA'; return; }
+            vidBypassJobId = data.job_id;
+            pollVidBypassStatus();
+        } catch(e) { alert('Erro: ' + e.message); btn.disabled=false; btn.textContent='🤖 Aplicar Bypass de IA'; }
+    }
+
+    function pollVidBypassStatus() {
+        fetch(`/api/status/${vidBypassJobId}`).then(r => r.json()).then(data => {
+            const pct = Math.round(((data.current||0)/(data.total||1))*100);
+            document.getElementById('vidBypassProgressFill').style.width = pct + '%';
+            document.getElementById('vidBypassProgressPct').textContent = pct + '%';
+            document.getElementById('vidBypassProgressText').textContent = `${data.current||0} de ${data.total||0} vídeos`;
+            if (data.status === 'done') {
+                const btn = document.getElementById('btnVidBypass');
+                btn.disabled = false; btn.textContent = '🤖 Aplicar Bypass de IA'; btn.style.opacity = '1';
+                document.getElementById('vidBypassProgress').style.display = 'none';
+                document.getElementById('vidBypassResults').style.display = 'block';
+                const ok = (data.results||[]).filter(r=>r.status==='ok').length;
+                document.getElementById('vidBypassResultTitle').textContent = `✅ ${ok} vídeo${ok!==1?'s':''} processado${ok!==1?'s':''}`;
+                document.getElementById('vidBypassResultItems').innerHTML = (data.results||[]).map(r => r.status==='ok'
+                    ? `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(0,184,148,0.1);border-radius:8px;font-size:13px;flex-wrap:wrap;">
+                        <span>✅</span><span style="flex:1;color:#dfe6e9;">${r.output}</span>
+                        <span style="color:var(--text2);font-size:11px;">${(r.output_size/1024/1024).toFixed(1)} MB</span>
+                        <a href="/api/download/${vidBypassJobId}/${encodeURIComponent(r.output)}" download style="color:#e84393;font-size:12px;text-decoration:none;">⬇ Baixar</a></div>`
+                    : `<div style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:rgba(225,112,85,0.1);border-radius:8px;font-size:13px;">
+                        <span>❌</span><span style="flex:1;color:#dfe6e9;">${r.file}</span>
+                        <span style="color:#e17055;font-size:11px;">${r.error||r.msg||'Erro'}</span></div>`
+                ).join('');
+            } else { setTimeout(pollVidBypassStatus, 800); }
+        }).catch(()=>setTimeout(pollVidBypassStatus,1500));
+    }
+
+    function downloadAllVidBypass() { window.location.href = `/api/download-all/${vidBypassJobId}`; }
+
+    function clearVidBypass() {
+        vidBypassFiles=[]; vidBypassJobId=null; vidBypassJobInfo=[];
+        document.getElementById('vidBypassFileList').style.display='none';
+        document.getElementById('vidBypassProgress').style.display='none';
+        document.getElementById('vidBypassResults').style.display='none';
+        const btn=document.getElementById('btnVidBypass');
+        btn.disabled=true; btn.textContent='🤖 Aplicar Bypass de IA'; btn.style.opacity='.5';
+        document.getElementById('vidBypassInput').value='';
+    }
+
+    // ── Text Humanizer ──
+    let txtStyle = 'balanced';
+
+    function setTxtStyle(btn, style) {
+        txtStyle = style;
+        document.querySelectorAll('.txt-style-btn').forEach(b => {
+            b.style.background = 'transparent';
+            b.style.color = 'var(--text2)';
+            b.style.borderColor = 'rgba(232,67,147,0.35)';
+            b.style.fontWeight = '400';
+        });
+        btn.style.background = 'rgba(232,67,147,0.15)';
+        btn.style.color = '#e84393';
+        btn.style.borderColor = 'rgba(232,67,147,0.7)';
+        btn.style.fontWeight = '600';
+    }
+
+    async function startHumanize() {
+        const text = document.getElementById('txtInput').value.trim();
+        if (!text) { alert('Cole o texto que deseja humanizar.'); return; }
+        const btn = document.getElementById('btnHumanize');
+        btn.disabled = true; btn.textContent = '⏳ Humanizando...';
+        document.getElementById('txtOutput').style.display = 'none';
+        try {
+            const res = await fetch('/api/humanize-text', {
+                method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ text, style: txtStyle })
+            });
+            const data = await res.json();
+            if (data.error) { alert('Erro: ' + data.error); return; }
+            document.getElementById('txtResult').value = data.result;
+            const diff = data.result_words - data.original_words;
+            document.getElementById('txtDiffBadge').textContent =
+                `${data.result_words} palavras (${diff >= 0 ? '+' : ''}${diff} vs original)`;
+            document.getElementById('txtOutput').style.display = 'block';
+            document.getElementById('txtResult').scrollIntoView({behavior:'smooth', block:'nearest'});
+        } catch(e) { alert('Erro: ' + e.message); }
+        finally { btn.disabled = false; btn.textContent = '✨ Humanizar Texto'; }
+    }
+
+    function copyTxtResult() {
+        const ta = document.getElementById('txtResult');
+        navigator.clipboard.writeText(ta.value).then(() => {
+            const btn = event.target;
+            btn.textContent = '✅ Copiado!';
+            setTimeout(() => btn.textContent = '📋 Copiar', 2000);
+        });
     }
 
     // ─────────────────────────────────────────────
