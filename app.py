@@ -565,6 +565,69 @@ def _apply_facebook_bypass(input_path, output_path):
     }
 
 
+def _apply_ai_img_bypass(input_path, output_path):
+    """Bypass AI-image-generation detectors (Hive, AI or Not, Illuminarty, GPTZero Vision).
+
+    Diffusion/GAN models lack real camera-sensor physics. We inject:
+    1. Film grain — luma-weighted, shadow-heavy (ISO noise behaviour)
+    2. Lens vignette — corner light falloff
+    3. Lateral chromatic aberration — R/B channel offset
+    4. Edge softening — lens focus roll-off
+    5. JPEG re-encode at randomised quality — breaks DCT spectral fingerprints
+    """
+    import numpy as np
+    from scipy.ndimage import gaussian_filter
+    from PIL import Image
+
+    img = Image.open(input_path).convert("RGB")
+    w, h = img.size
+    px = np.array(img, dtype=np.float64)
+
+    # 1. Film grain — stronger in shadows (high-ISO camera behaviour)
+    luma = 0.299 * px[:, :, 0] + 0.587 * px[:, :, 1] + 0.114 * px[:, :, 2]
+    shadow_w = np.clip((255 - luma) / 255, 0.15, 1.0)
+    grain_str = random.uniform(5, 10)
+    shared = gaussian_filter(np.random.randn(h, w) * grain_str, sigma=0.5)
+    for c in range(3):
+        ch = np.random.randn(h, w) * (grain_str * 0.25)
+        px[:, :, c] = np.clip(px[:, :, c] + (shared + ch) * shadow_w, 0, 255)
+
+    # 2. Lens vignette (brightness falloff toward corners)
+    vstr = random.uniform(0.04, 0.10)
+    cy, cx = h / 2.0, w / 2.0
+    Y, X = np.mgrid[0:h, 0:w]
+    dist = np.sqrt(((X - cx) / cx) ** 2 + ((Y - cy) / cy) ** 2)
+    vig = np.clip(1.0 - dist * vstr, 0.8, 1.0)
+    for c in range(3):
+        px[:, :, c] = np.clip(px[:, :, c] * vig, 0, 255)
+
+    # 3. Lateral chromatic aberration — shift R right, B left
+    shift = random.randint(1, 2)
+    mid = np.clip(px, 0, 255).astype(np.uint8)
+    px[:, :, 0] = np.roll(mid[:, :, 0], shift, axis=1).astype(np.float64)
+    px[:, :, 2] = np.roll(mid[:, :, 2], -shift, axis=1).astype(np.float64)
+
+    # 4. Edge softening — cameras have micro-blur from lens optics
+    blur_r = random.uniform(0.4, 0.8)
+    for c in range(3):
+        px[:, :, c] = gaussian_filter(px[:, :, c], sigma=blur_r)
+
+    result_img = Image.fromarray(np.clip(px, 0, 255).astype(np.uint8))
+
+    # 5. JPEG re-encode — the most effective step: breaks diffusion spectral artifacts
+    jpeg_q = random.randint(87, 94)
+    final_path = str(Path(output_path).with_suffix(".jpg"))
+    result_img.save(final_path, "JPEG", quality=jpeg_q, subsampling=2, optimize=True)
+
+    return final_path, {
+        "grain": f"{grain_str:.1f}",
+        "vignette": f"{vstr:.3f}",
+        "ca_shift": shift,
+        "blur": f"{blur_r:.2f}",
+        "jpeg_q": jpeg_q,
+    }
+
+
 def process_image_facebook(input_path, output_path, max_retries=8):
     """Facebook/Ads bypass with self-verification.
 
@@ -630,6 +693,11 @@ def process_image(input_path, output_path, mode, custom_meta=None, donor_path=No
         if not donor_path or not os.path.exists(donor_path):
             return {"status": "error", "action": "copy_meta", "error": "Arquivo doador não encontrado"}
         return copy_metadata_from_donor(donor_path, input_path, output_path)
+
+    if mode == "ai_img_bypass":
+        out_jpg = str(Path(output_path).with_suffix(".jpg"))
+        _, meta = _apply_ai_img_bypass(input_path, out_jpg)
+        return {"status": "ok", "action": "ai_img_bypass", "actual_out": out_jpg, **meta}
 
     if mode == "facebook":
         return process_image_facebook(input_path, output_path)
@@ -969,6 +1037,11 @@ def process_job(job_id, files_info, mode, custom_meta, donor_path=None):
                     res = process_video(str(src), str(out_path), mode, custom_meta)
             else:
                 res = {"status": "skipped", "msg": "Formato não suportado"}
+
+            # Some modes (e.g. ai_img_bypass) change the extension — update out_path accordingly
+            if res.get("actual_out") and res["actual_out"] != str(out_path):
+                out_path = Path(res["actual_out"])
+                out_name = out_path.name
 
             res["file"] = src.name
             res["output"] = out_name
