@@ -590,15 +590,79 @@ def _detect_ai_markers(filepath):
     return sorted(found)
 
 
-def _apply_ai_meta_clean(input_path, output_path):
+# Authorship fields the user can stamp onto a cleaned file, each written to
+# EXIF, IPTC and XMP at once so every reader reports the same thing.
+IDENTITY_FIELDS = {
+    "artist":      ("-Artist=", "-XMP-dc:Creator=", "-IPTC:By-line="),
+    "copyright":   ("-Copyright=", "-XMP-dc:Rights=", "-IPTC:CopyrightNotice="),
+    "title":       ("-XMP-dc:Title=", "-IPTC:ObjectName="),
+    "description": ("-ImageDescription=", "-XMP-dc:Description=", "-IPTC:Caption-Abstract="),
+    "url":         ("-XMP-iptcCore:CreatorWorkURL=", "-IPTC:Credit="),
+    "keywords":    ("-XMP-dc:Subject=", "-IPTC:Keywords="),
+}
+
+
+def _identity_exif_args(meta=None, video=False):
+    """exiftool arguments giving a stripped file an ordinary, non-AI identity.
+
+    With nothing supplied it invents a plausible camera, which is what the
+    file needs to stop looking suspiciously bare. Every field the caller
+    passes replaces the invented one, and the authorship fields are written
+    only when given. Returns the args plus the camera and date actually used,
+    so the caller can report them.
+    """
+    meta = meta or {}
+    date_str = (meta.get("date") or random_date())[0]
+    camera = (meta.get("camera") or random.choice(CAMERAS)).strip()
+    software = (meta.get("software") or random.choice(SOFTWARE_LIST)).strip()
+    make = camera.split()[0] if camera else ""
+
+    if video:
+        # The mov muxer drops plain Make/Model and stamps its own Encoder.
+        args = [
+            f"-QuickTime:Make={make}",
+            f"-QuickTime:Model={camera}",
+            f"-QuickTime:Software={software}",
+            "-Encoder=",
+        ]
+    else:
+        args = [
+            f"-Make={make}",
+            f"-Model={camera}",
+            f"-Software={software}",
+            f"-DateTimeOriginal={date_str}",
+            f"-CreateDate={date_str}",
+            f"-ModifyDate={date_str}",
+            f"-ISO={meta.get('iso') or random.choice([64, 100, 200, 400, 800])}",
+            f"-FNumber={random.choice([1.8, 2.0, 2.8, 4.0])}",
+            f"-ExposureTime=1/{random.choice([60, 125, 250, 500])}",
+            f"-FocalLength={random.randint(24, 85)}",
+        ]
+        if meta.get("gps"):
+            lat, lon = float(meta["gps"][0]), float(meta["gps"][1])
+            args += [
+                f"-GPSLatitude={abs(lat)}", f"-GPSLatitudeRef={'N' if lat >= 0 else 'S'}",
+                f"-GPSLongitude={abs(lon)}", f"-GPSLongitudeRef={'E' if lon >= 0 else 'W'}",
+            ]
+
+    for field, tags in IDENTITY_FIELDS.items():
+        value = str(meta.get(field) or "").strip()
+        if value:
+            args += [tag + value for tag in tags]
+
+    return args, camera, date_str
+
+
+def _apply_ai_meta_clean(input_path, output_path, custom_meta=None):
     """Erase every AI-generation trace from metadata without touching one pixel.
 
     Removes C2PA / Content Credentials (JUMBF manifests embedded by DALL·E 3,
     Firefly and Leonardo), the IPTC XMP DigitalSourceType flag, the PNG text
     chunks Stable Diffusion and ComfyUI write their prompts into, and any
-    Software tag naming a generator — then writes plausible camera EXIF in
-    their place. exiftool rewrites only the metadata segments, so the
-    compressed pixel data is copied byte for byte.
+    Software tag naming a generator — then writes the caller's own metadata in
+    their place, or a plausible camera when none is given. exiftool rewrites
+    only the metadata segments, so the compressed pixel data is copied byte
+    for byte.
     """
     import shutil as _shutil
     _shutil.copy2(input_path, output_path)
@@ -612,31 +676,20 @@ def _apply_ai_meta_clean(input_path, output_path):
         return {"status": "error", "action": "ai_meta_clean",
                 "error": strip.stderr[-200:] or "exiftool falhou"}
 
-    # Dress the file as an ordinary photo. Tags unsupported by the container
-    # are simply skipped by exiftool; the strip above is what matters.
-    date_str, _ = random_date()
-    camera = random.choice(CAMERAS)
-    subprocess.run([
-        EXIFTOOL,
-        f"-Make={camera.split()[0]}",
-        f"-Model={camera}",
-        f"-Software={random.choice(SOFTWARE_LIST)}",
-        f"-DateTimeOriginal={date_str}",
-        f"-CreateDate={date_str}",
-        f"-ModifyDate={date_str}",
-        f"-ISO={random.choice([64, 100, 200, 400, 800])}",
-        f"-FNumber={random.choice([1.8, 2.0, 2.8, 4.0])}",
-        f"-ExposureTime=1/{random.choice([60, 125, 250, 500])}",
-        f"-FocalLength={random.randint(24, 85)}",
-        "-overwrite_original", str(output_path),
-    ], capture_output=True, text=True, timeout=60)
+    # Tags the container cannot hold are skipped by exiftool; the strip above
+    # is what actually removes the AI trace.
+    args, camera, date_str = _identity_exif_args(custom_meta)
+    subprocess.run([EXIFTOOL, *args, "-overwrite_original", str(output_path)],
+                   capture_output=True, text=True, timeout=60)
 
+    stamped = [f for f in IDENTITY_FIELDS if str((custom_meta or {}).get(f) or "").strip()]
     return {
         "status": "ok", "action": "ai_meta_clean",
         "pixels": "intactos — 0 alterações",
         "ai_markers_found": ", ".join(markers) if markers else "nenhum",
         "marker_count": len(markers),
         "new_camera": camera, "new_date": date_str[:10],
+        "campos_gravados": ", ".join(stamped) if stamped else "câmera padrão",
     }
 
 
@@ -800,7 +853,7 @@ def process_image(input_path, output_path, mode, custom_meta=None, donor_path=No
         return copy_metadata_from_donor(donor_path, input_path, output_path)
 
     if mode == "ai_meta_clean":
-        return _apply_ai_meta_clean(input_path, output_path)
+        return _apply_ai_meta_clean(input_path, output_path, custom_meta)
 
     if mode in ("ai_img_bypass", "ai_img_bypass_forte"):
         level = "forte" if mode.endswith("_forte") else "invisivel"
@@ -1138,7 +1191,7 @@ def process_job(job_id, files_info, mode, custom_meta, donor_path=None):
                     else:
                         res = {"status": "error", "action": "copy_meta", "error": "Doador não encontrado"}
                 elif mode == "ai_meta_clean":
-                    res = _apply_ai_meta_clean_video(str(src), str(out_path))
+                    res = _apply_ai_meta_clean_video(str(src), str(out_path), custom_meta)
                 elif mode in ("ai_img_bypass", "ai_img_bypass_forte"):
                     res = process_video_ai_bypass(
                         str(src), str(out_path),
@@ -1311,7 +1364,7 @@ def pdf_unlock_job(job_id, files_info, password=""):
 # Video AI Bypass
 # ─────────────────────────────────────────────
 
-def _apply_ai_meta_clean_video(input_path, output_path):
+def _apply_ai_meta_clean_video(input_path, output_path, custom_meta=None):
     """Erase AI-generation traces from a video without re-encoding a frame.
 
     ffmpeg copies the encoded streams verbatim (-c copy), so the picture data
@@ -1319,8 +1372,8 @@ def _apply_ai_meta_clean_video(input_path, output_path):
     the video counterpart of _apply_ai_meta_clean.
     """
     markers = _detect_ai_markers(input_path)
-    date_str, dt = random_date()
-    camera = random.choice(CAMERAS)
+    custom_meta = custom_meta or {}
+    dt = (custom_meta.get("date") or random_date())[1]
     iso_date = dt.strftime("%Y-%m-%dT%H:%M:%S")
 
     # ffmpeg drops every existing tag and sets the date atoms consistently.
@@ -1335,23 +1388,20 @@ def _apply_ai_meta_clean_video(input_path, output_path):
         return {"status": "error", "action": "ai_meta_clean", "msg": r.stderr[-300:]}
 
     # The mov muxer silently drops make/model, and stamps its own Encoder tag
-    # that gives the processing away. exiftool writes the camera identity into
-    # the QuickTime atoms properly — still without touching the streams.
-    subprocess.run([
-        EXIFTOOL,
-        f"-QuickTime:Make={camera.split()[0]}",
-        f"-QuickTime:Model={camera}",
-        f"-QuickTime:Software={random.choice(SOFTWARE_LIST)}",
-        "-Encoder=",
-        "-overwrite_original", str(output_path),
-    ], capture_output=True, text=True, timeout=120)
+    # that gives the processing away. exiftool writes the identity into the
+    # QuickTime atoms properly — still without touching the streams.
+    args, camera, date_str = _identity_exif_args(custom_meta, video=True)
+    subprocess.run([EXIFTOOL, *args, "-overwrite_original", str(output_path)],
+                   capture_output=True, text=True, timeout=120)
 
+    stamped = [f for f in IDENTITY_FIELDS if str(custom_meta.get(f) or "").strip()]
     return {
         "status": "ok", "action": "ai_meta_clean",
         "pixels": "intactos — streams copiados sem recodificar",
         "ai_markers_found": ", ".join(markers) if markers else "nenhum",
         "marker_count": len(markers),
         "new_camera": camera, "new_date": date_str[:10],
+        "campos_gravados": ", ".join(stamped) if stamped else "câmera padrão",
     }
 
 
@@ -1824,6 +1874,9 @@ def start_processing():
             custom_meta["gps"] = (float(data["lat"]), float(data["lon"]), "Custom")
         except ValueError:
             pass
+    for field in IDENTITY_FIELDS:
+        if str(data.get(field) or "").strip():
+            custom_meta[field] = str(data[field]).strip()
 
     # Copy metadata mode: resolve donor path
     donor_path = None

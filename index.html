@@ -737,6 +737,41 @@
                     <input type="text" id="optGPS" placeholder="Ex: -23.5505, -46.6333">
                 </div>
             </div>
+
+            <div style="margin-top:18px; padding-top:16px; border-top:1px solid var(--border);">
+                <div style="font-size:12px; color:var(--text2); text-transform:uppercase; letter-spacing:.4px; margin-bottom:4px;">Seus dados / autoria</div>
+                <div style="font-size:12px; color:var(--text2); margin-bottom:14px;">
+                    Gravados em EXIF, IPTC e XMP ao mesmo tempo, então todo leitor mostra o mesmo. Deixe em branco o que não quiser usar.
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Autor / Fotógrafo</label>
+                        <input type="text" id="optArtist" placeholder="Ex: Lucas Gaspar">
+                    </div>
+                    <div class="form-group">
+                        <label>Copyright</label>
+                        <input type="text" id="optCopyright" placeholder="Ex: © 2026 Ambreux">
+                    </div>
+                    <div class="form-group">
+                        <label>Título</label>
+                        <input type="text" id="optTitle" placeholder="Ex: Óculos GT Line">
+                    </div>
+                    <div class="form-group">
+                        <label>Site / Crédito</label>
+                        <input type="text" id="optUrl" placeholder="Ex: https://ambreux.com.br">
+                    </div>
+                    <div class="form-group">
+                        <label>Descrição</label>
+                        <input type="text" id="optDescription" placeholder="Ex: Óculos polarizado GT Line">
+                    </div>
+                    <div class="form-group">
+                        <label>Palavras-chave</label>
+                        <input type="text" id="optKeywords" placeholder="Ex: óculos, polarizado, GT Line">
+                    </div>
+                </div>
+                <button type="button" onclick="salvarPerfilMeta()" style="margin-top:12px; padding:7px 14px; background:transparent; border:1px solid var(--border); border-radius:8px; color:var(--text2); font-size:12px; cursor:pointer;">💾 Salvar como padrão</button>
+                <span id="perfilMetaMsg" style="margin-left:10px; font-size:12px; color:#00b894;"></span>
+            </div>
         </div>
     </div>
 
@@ -1348,13 +1383,46 @@
         }).join('');
     }
 
+    // Authorship fields, keyed by the name the backend expects.
+    const META_IDENTITY_FIELDS = {
+        artist: 'optArtist', copyright: 'optCopyright', title: 'optTitle',
+        description: 'optDescription', url: 'optUrl', keywords: 'optKeywords',
+    };
+    const META_PROFILE_KEY = 'metaIdentityProfile';
+
+    // The same brand details go on every batch, so keep them between sessions.
+    function salvarPerfilMeta() {
+        const perfil = { camera: 'optCamera', software: 'optSoftware', ...META_IDENTITY_FIELDS };
+        const dados = {};
+        Object.entries(perfil).forEach(([k, id]) => { dados[k] = document.getElementById(id).value.trim(); });
+        try {
+            localStorage.setItem(META_PROFILE_KEY, JSON.stringify(dados));
+            const msg = document.getElementById('perfilMetaMsg');
+            msg.textContent = '✓ salvo — será preenchido automaticamente';
+            setTimeout(() => { msg.textContent = ''; }, 3000);
+        } catch (e) { /* private window: the fields still work, they just won't persist */ }
+    }
+
+    function carregarPerfilMeta() {
+        let dados;
+        try { dados = JSON.parse(localStorage.getItem(META_PROFILE_KEY) || '{}'); }
+        catch (e) { return; }
+        const perfil = { camera: 'optCamera', software: 'optSoftware', ...META_IDENTITY_FIELDS };
+        Object.entries(perfil).forEach(([k, id]) => {
+            const el = document.getElementById(id);
+            if (el && dados[k] && !el.value) el.value = dados[k];
+        });
+    }
+    carregarPerfilMeta();
+
     function selectMode(el) {
         document.querySelectorAll('.mode-card').forEach(c => c.classList.remove('active'));
         el.classList.add('active');
         currentMode = el.dataset.mode;
 
+        // ai_meta_clean also takes these fields: it stamps them on after the strip.
         const custom = document.getElementById('customOptions');
-        custom.classList.toggle('visible', currentMode === 'custom');
+        custom.classList.toggle('visible', currentMode === 'custom' || currentMode === 'ai_meta_clean');
 
         const donorSection = document.getElementById('donorSection');
         donorSection.style.display = (currentMode === 'copy_meta') ? 'block' : 'none';
@@ -1371,7 +1439,7 @@
             // Inserted at the front of the list, so these read bottom-up on screen.
             { mode: 'ai_img_bypass_forte', color: '#6c5ce7', title: '🤖 Bypass Detector IA — Forte', desc: '📷 foto + 🎬 vídeo. Acrescenta vinheta, aberração cromática e suavização de lente (no vídeo: mais ruído e desvio de cor). Mais eficaz contra detectores treinados, porém <strong>as alterações ficam visíveis.</strong>' },
             { mode: 'ai_img_bypass', color: '#a29bfe', title: '🤖 Bypass Detector IA', desc: '📷 foto + 🎬 vídeo. Grain sub-visual + re-encode (JPEG q97 na foto, CRF 15-17 no vídeo) que quebra a assinatura espectral de Midjourney/DALL·E/SD/Sora. Foto: desvio médio ~0.7/255 — <strong>invisível a olho nu.</strong>' },
-            { mode: 'ai_meta_clean', color: '#74b9ff', title: '🛡️ Limpar Rastro de IA', desc: '📷 foto + 🎬 vídeo. Remove C2PA/Content Credentials, prompt do Stable Diffusion e tags do gerador — e grava dados de câmera no lugar. <strong>Zero alteração: os pixels saem byte a byte idênticos.</strong>' },
+            { mode: 'ai_meta_clean', color: '#74b9ff', title: '🛡️ Limpar Rastro de IA', desc: '📷 foto + 🎬 vídeo. Remove C2PA/Content Credentials, prompt do Stable Diffusion e tags do gerador — e grava <strong>os seus dados</strong> no lugar (autor, copyright, título, site). <strong>Zero alteração: os pixels saem byte a byte idênticos.</strong>' },
         ];
         cards.forEach(c => {
             if (container.querySelector(`[data-mode="${c.mode}"]`)) return;
@@ -1519,7 +1587,7 @@
             files: files.map(f => ({ path: f.path, name: f.name, size: f.size }))
         };
 
-        if (currentMode === 'custom') {
+        if (currentMode === 'custom' || currentMode === 'ai_meta_clean') {
             const cam = document.getElementById('optCamera').value.trim();
             const sw = document.getElementById('optSoftware').value.trim();
             const dt = document.getElementById('optDate').value;
@@ -1535,6 +1603,10 @@
                     payload.lon = parts[1];
                 }
             }
+            Object.entries(META_IDENTITY_FIELDS).forEach(([field, id]) => {
+                const v = document.getElementById(id).value.trim();
+                if (v) payload[field] = v;
+            });
         }
 
         if (currentMode === 'copy_meta') {
